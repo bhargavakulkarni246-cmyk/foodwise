@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}FoodWise{% endblock %} | FoodWise</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="{{ url_for('dashboard') }}"><span class="brand-mark">F</span><span>foodwise</span></a>
+    <div class="side-label">WORKSPACE</div>
+    <nav class="nav">
+      <a class="{{ 'active' if active == 'dashboard' else '' }}" href="{{ url_for('dashboard') }}"><span>◫</span> Overview</a>
+      <a class="{{ 'active' if active == 'inventory' else '' }}" href="{{ url_for('inventory') }}"><span>▤</span> Inventory</a>
+      <a class="{{ 'active' if active == 'expiry' else '' }}" href="{{ url_for('expiry') }}"><span>◷</span> Expiry tracker</a>
+      <a class="{{ 'active' if active == 'analytics' else '' }}" href="{{ url_for('analytics') }}"><span>▥</span> Waste analytics</a>
+      <a class="{{ 'active' if active == 'donations' else '' }}" href="{{ url_for('donations') }}"><span>♡</span> Donations</a>
+    </nav>
+    <div class="sidebar-bottom">
+      <div class="side-tip"><div class="tip-icon">✦</div><strong>Small steps, big impact.</strong><p>Plan your meals and check expiry dates regularly to reduce food waste.</p></div>
+      <div class="profile"><div class="avatar">FW</div><div><strong>FoodWise User</strong><small>Personal workspace</small></div></div>
+    </div>
+  </aside>
+  <main class="main">
+    <header class="topbar">
+      <button class="mobile-menu" onclick="document.getElementById('sidebar').classList.toggle('open')">☰</button>
+      <div class="breadcrumb">Workspace <span>/</span> {% block crumb %}Overview{% endblock %}</div>
+      <div class="top-actions"><span class="today-pill">● &nbsp; {{ today }}</span><div class="top-avatar">FW</div></div>
+    </header>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}<div class="flash-wrap">{% for category, message in messages %}<div class="flash {{ category }}">{{ message }}<button onclick="this.parentElement.remove()">×</button></div>{% endfor %}</div>{% endif %}
+    {% endwith %}
+    <section class="page-content">{% block content %}{% endblock %}</section>
+    <footer class="footer">FoodWise <span>•</span> Make every item count.</footer>
+  </main>
+</div>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

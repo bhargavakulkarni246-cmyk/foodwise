@@ -1,0 +1,202 @@
+{% extends "base.html" %}
+{% block title %}Inventory{% endblock %}
+{% block crumb %}Inventory{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <div class="eyebrow">YOUR FOOD COLLECTION</div>
+    <h1>Inventory</h1>
+    <p>Search, adjust quantities inline, or act on expiring groceries in one click.</p>
+  </div>
+  <button type="button" class="btn primary" onclick="openModal('addModal'); setExpiryOffset('add-expiry', 4);">＋ Add food item</button>
+</div>
+
+<div class="toolbar">
+  <form class="search-form" method="get">
+    <input id="invSearch" name="q" value="{{ q }}" placeholder="Search food items..." oninput="debouncedFilterInventory()">
+    <select id="invCategory" name="category" onchange="filterInventoryTable()">
+      <option value="">All categories</option>
+      {% for c in ['Vegetables','Fruits','Dairy','Bakery','Grains','Other'] %}
+        <option {{ 'selected' if category==c else '' }}>{{ c }}</option>
+      {% endfor %}
+    </select>
+    <select id="invSort" onchange="filterInventoryTable()" aria-label="Sort inventory">
+      <option value="expiry">Sort: Expiry soonest</option>
+      <option value="name">Sort: Name (A–Z)</option>
+      <option value="qty">Sort: Quantity</option>
+    </select>
+    <button class="btn secondary">Filter</button>
+  </form>
+  <span class="result-count" id="invResultCount">{{ items|length }} items</span>
+</div>
+
+<div class="filter-chips">
+  <button type="button" id="invAllChip" class="filter-chip active" onclick="setInventoryStatusFilter('all', this)">All ({{ items|length }})</button>
+  <button type="button" class="filter-chip" onclick="setInventoryStatusFilter('Expiring soon', this)">Expiring soon</button>
+  <button type="button" class="filter-chip" onclick="setInventoryStatusFilter('Expired', this)">Expired</button>
+  <button type="button" class="filter-chip" onclick="setInventoryStatusFilter('Fresh', this)">Fresh</button>
+</div>
+
+<div class="panel table-panel">
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>Food item</th>
+          <th>Category</th>
+          <th>Quantity</th>
+          <th>Purchase date</th>
+          <th>Expiry date</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="inventoryTbody">
+        {% for item in items %}
+          <tr data-item-id="{{ item.id }}" data-name="{{ item.name|lower }}" data-category="{{ item.category }}" data-status="{{ item.status }}" data-days="{{ item.days_left }}" data-qty="{{ item.quantity }}">
+            <td>
+              <strong>{{ item.icon }} {{ item.name }}</strong>
+              {% if item.notes %}<small class="table-note">{{ item.notes }}</small>{% endif %}
+            </td>
+            <td>{{ item.category }}</td>
+            <td>
+              <div class="qty-stepper">
+                <button type="button" onclick="stepItemQuantity({{ item.id }}, -1)">-</button>
+                <span data-qty-display="{{ item.id }}">{{ item.quantity|round(2) }}</span>
+                <button type="button" onclick="stepItemQuantity({{ item.id }}, 1)">+</button>
+              </div>
+              <small class="muted"> {{ item.unit }}</small>
+            </td>
+            <td class="tabular">{{ item.purchase_date }}</td>
+            <td class="tabular">{{ item.expiry_date }}</td>
+            <td>
+              <span class="status {{ item.status_class }}">{{ item.status }} · {{ item.urgency_label }}</span>
+            </td>
+            <td>
+              <div class="action-buttons">
+                <button type="button" class="action-chip chip-use" onclick="consumeItem({{ item.id }})" title="Mark as used">✓ Use</button>
+                <button type="button" class="action-chip chip-donate" onclick='openDonateModal({{ item|tojson }})' title="Donate surplus">♡</button>
+                <button type="button" class="action-chip chip-waste" onclick='openWasteModal({{ item|tojson }})' title="Log waste">↘</button>
+                <button type="button" class="icon-btn" title="Edit" onclick='editItem({{ item|tojson }})'>✎</button>
+                <form method="post" action="{{ url_for('delete_item', item_id=item.id) }}" onsubmit="return confirm('Remove this item?')">
+                  <button class="icon-btn delete" title="Delete">×</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+        {% else %}
+          <tr>
+            <td colspan="7">
+              <div class="empty-state"><strong>No items found</strong><p>Add a food item or adjust your search.</p></div>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Add Item Modal -->
+<div class="modal-backdrop" id="addModal">
+  <div class="modal">
+    <div class="modal-head">
+      <div><h2>Add food item</h2><p>Enter the details for your inventory.</p></div>
+      <button type="button" class="close-btn" onclick="closeModal('addModal')">×</button>
+    </div>
+    <form method="post" class="form-grid">
+      <label>Food name<input name="name" required placeholder="e.g. Spinach"></label>
+      <label>Category<select name="category" required>{% for c in ['Vegetables','Fruits','Dairy','Bakery','Grains','Other'] %}<option>{{ c }}</option>{% endfor %}</select></label>
+      <label>Quantity<input name="quantity" type="number" min="0.01" step="0.01" value="1" required></label>
+      <label>Unit<select name="unit">{% for u in ['pcs','kg','g','litre','ml','pack','bunch','box'] %}<option>{{ u }}</option>{% endfor %}</select></label>
+      <label>Purchase date<input type="date" name="purchase_date" value="{{ today }}" required></label>
+      <label>Expiry date
+        <input type="date" name="expiry_date" id="add-expiry" min="2000-01-01" required>
+        <div class="preset-row">
+          <button type="button" class="preset-chip" onclick="setExpiryOffset('add-expiry', 2)">+2d</button>
+          <button type="button" class="preset-chip" onclick="setExpiryOffset('add-expiry', 4)">+4d</button>
+          <button type="button" class="preset-chip" onclick="setExpiryOffset('add-expiry', 7)">+1w</button>
+          <button type="button" class="preset-chip" onclick="setExpiryOffset('add-expiry', 14)">+2w</button>
+        </div>
+      </label>
+      <label class="full">Notes<textarea name="notes" rows="2" placeholder="Optional notes"></textarea></label>
+      <div class="modal-actions">
+        <button type="button" class="btn secondary" onclick="closeModal('addModal')">Cancel</button>
+        <button class="btn primary">Save item</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Edit Item Modal -->
+<div class="modal-backdrop" id="editModal">
+  <div class="modal">
+    <div class="modal-head">
+      <div><h2>Edit food item</h2><p>Update your inventory details.</p></div>
+      <button type="button" class="close-btn" onclick="closeModal('editModal')">×</button>
+    </div>
+    <form method="post" id="editForm" class="form-grid">
+      <label>Food name<input name="name" id="e-name" required></label>
+      <label>Category<select name="category" id="e-category">{% for c in ['Vegetables','Fruits','Dairy','Bakery','Grains','Other'] %}<option>{{ c }}</option>{% endfor %}</select></label>
+      <label>Quantity<input name="quantity" id="e-quantity" type="number" min="0.01" step="0.01" required></label>
+      <label>Unit<input name="unit" id="e-unit" required></label>
+      <label>Purchase date<input type="date" name="purchase_date" id="e-purchase" required></label>
+      <label>Expiry date<input type="date" name="expiry_date" id="e-expiry" required></label>
+      <label class="full">Notes<textarea name="notes" id="e-notes" rows="2"></textarea></label>
+      <div class="modal-actions">
+        <button type="button" class="btn secondary" onclick="closeModal('editModal')">Cancel</button>
+        <button class="btn primary">Update item</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Quick Donate Modal -->
+<div class="modal-backdrop" id="quickDonateModal">
+  <div class="modal modal-sm">
+    <div class="modal-head">
+      <div><h2>Share surplus food</h2><p id="qd-item-label">Select quantity and recipient</p></div>
+      <button type="button" class="close-btn" onclick="closeModal('quickDonateModal')">×</button>
+    </div>
+    <form id="quickDonateForm" class="form-grid">
+      <input type="hidden" id="qd-item-id">
+      <label>Quantity to donate<input type="number" id="qd-qty" min="0.01" step="0.01" required></label>
+      <label>Nearby NGO / fridge
+        <select id="qd-ngo">
+          <option value="">Choose nearby partner...</option>
+          {% for ngo in ngos %}
+            <option value="{{ ngo.name }}">{{ ngo.name }} ({{ ngo.distance_km }} km)</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="full">Or custom recipient<input id="qd-recipient" placeholder="e.g. Neighbour, Community fridge"></label>
+      <div class="modal-actions">
+        <button type="button" class="btn secondary" onclick="closeModal('quickDonateModal')">Cancel</button>
+        <button type="submit" class="btn primary">List donation</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Quick Waste Modal -->
+<div class="modal-backdrop" id="quickWasteModal">
+  <div class="modal modal-sm">
+    <div class="modal-head">
+      <div><h2>Log food waste</h2><p id="qw-item-label">Record why this item could not be used</p></div>
+      <button type="button" class="close-btn" onclick="closeModal('quickWasteModal')">×</button>
+    </div>
+    <form id="quickWasteForm" class="form-grid">
+      <input type="hidden" id="qw-item-id">
+      <label>Quantity wasted<input type="number" id="qw-qty" min="0.01" step="0.01" required></label>
+      <label>Reason
+        <select id="qw-reason">
+          {% for r in ['Expired','Spoiled','Leftovers','Over-prepared','Other'] %}<option>{{ r }}</option>{% endfor %}
+        </select>
+      </label>
+      <div class="modal-actions">
+        <button type="button" class="btn secondary" onclick="closeModal('quickWasteModal')">Cancel</button>
+        <button type="submit" class="btn primary">Save waste log</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+{% block title %}Expiry tracker{% endblock %}
+{% block crumb %}Expiry tracker{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <div class="eyebrow">STAY AHEAD OF EXPIRY</div>
+    <h1>Expiry tracker</h1>
+    <p>Know what needs attention within your {{ alert_days }}-day alert window and act immediately.</p>
+  </div>
+  <div class="heading-actions">
+    <a class="btn secondary" href="{{ url_for('at_risk', recipes=1) }}">🍳 Rescue recipes</a>
+    <a class="btn primary" href="{{ url_for('inventory') }}">Manage inventory</a>
+  </div>
+</div>
+
+<div class="expiry-columns">
+  <section class="panel">
+    <div class="section-title">
+      <span class="dot red-dot"></span>
+      <div><h2>Expired</h2><p>Past their expiry date.</p></div>
+      <b>{{ grouped.expired|length }}</b>
+    </div>
+    {% for i in grouped.expired %}
+      <div class="expiry-item" data-item-id="{{ i.id }}">
+        <div class="expiry-item-top">
+          <div>
+            <strong>{{ i.icon }} {{ i.name }}</strong>
+            <small>{{ i.quantity|round(2) }} {{ i.unit }} · {{ i.category }} · {{ i.expiry_date }}</small>
+          </div>
+          <span class="status danger">{{ i.urgency_label }}</span>
+        </div>
+        <div class="row-actions">
+          <button type="button" class="action-chip chip-use" onclick="consumeItem({{ i.id }})">✓ Used</button>
+          <button type="button" class="action-chip chip-waste" onclick='openWasteModal({{ i|tojson }})'>↘ Log waste</button>
+        </div>
+      </div>
+    {% else %}
+      <div class="empty-small">No expired items. Keep it that way.</div>
+    {% endfor %}
+  </section>
+
+  <section class="panel">
+    <div class="section-title">
+      <span class="dot amber-dot"></span>
+      <div><h2>Expiring soon</h2><p>Use within the next {{ alert_days }} days.</p></div>
+      <b>{{ grouped.soon|length }}</b>
+    </div>
+    {% for i in grouped.soon %}
+      <div class="expiry-item" data-item-id="{{ i.id }}">
+        <div class="expiry-item-top">
+          <div>
+            <strong>{{ i.icon }} {{ i.name }}</strong>
+            <small>{{ i.quantity|round(2) }} {{ i.unit }} · {{ i.category }} · {{ i.expiry_date }}</small>
+          </div>
+          <span class="status warning">{{ i.urgency_label }}</span>
+        </div>
+        <div class="row-actions">
+          <button type="button" class="action-chip chip-use" onclick="consumeItem({{ i.id }})">✓ Use</button>
+          <button type="button" class="action-chip chip-donate" onclick='openDonateModal({{ i|tojson }})'>♡ Donate</button>
+          <button type="button" class="action-chip chip-waste" onclick='openWasteModal({{ i|tojson }})'>↘ Waste</button>
+        </div>
+      </div>
+    {% else %}
+      <div class="empty-small">Nothing expiring in the next {{ alert_days }} days.</div>
+    {% endfor %}
+  </section>
+
+  <section class="panel">
+    <div class="section-title">
+      <span class="dot green-dot"></span>
+      <div><h2>Fresh</h2><p>More than {{ alert_days }} days remaining.</p></div>
+      <b>{{ grouped.fresh|length }}</b>
+    </div>
+    {% for i in grouped.fresh %}
+      <div class="expiry-item" data-item-id="{{ i.id }}">
+        <div class="expiry-item-top">
+          <div>
+            <strong>{{ i.icon }} {{ i.name }}</strong>
+            <small>{{ i.quantity|round(2) }} {{ i.unit }} · {{ i.category }} · {{ i.expiry_date }}</small>
+          </div>
+          <span class="status success">{{ i.urgency_label }}</span>
+        </div>
+        <div class="row-actions">
+          <button type="button" class="action-chip chip-use" onclick="consumeItem({{ i.id }})">✓ Use</button>
+          <button type="button" class="action-chip chip-donate" onclick='openDonateModal({{ i|tojson }})'>♡ Donate</button>
+        </div>
+      </div>
+    {% else %}
+      <div class="empty-small">No fresh items currently listed.</div>
+    {% endfor %}
+  </section>
+</div>
+
+<!-- Quick Donate Modal -->
+<div class="modal-backdrop" id="quickDonateModal">
+  <div class="modal modal-sm">
+    <div class="modal-head">
+      <div><h2>Share surplus food</h2><p id="qd-item-label">Select quantity and recipient</p></div>
+      <button type="button" class="close-btn" onclick="closeModal('quickDonateModal')">×</button>
+    </div>
+    <form id="quickDonateForm" class="form-grid">
+      <input type="hidden" id="qd-item-id">
+      <label>Quantity to donate<input type="number" id="qd-qty" min="0.01" step="0.01" required></label>
+      <label>Nearby NGO / fridge
+        <select id="qd-ngo">
+          <option value="">Choose nearby partner...</option>
+          {% for ngo in ngos %}
+            <option value="{{ ngo.name }}">{{ ngo.name }} ({{ ngo.distance_km }} km)</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="full">Or custom recipient<input id="qd-recipient" placeholder="e.g. Neighbour, Community fridge"></label>
+      <div class="modal-actions">
+        <button type="button" class="btn secondary" onclick="closeModal('quickDonateModal')">Cancel</button>
+        <button type="submit" class="btn primary">List donation</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Quick Waste Modal -->
+<div class="modal-backdrop" id="quickWasteModal">
+  <div class="modal modal-sm">
+    <div class="modal-head">
+      <div><h2>Log food waste</h2><p id="qw-item-label">Record why this item could not be used</p></div>
+      <button type="button" class="close-btn" onclick="closeModal('quickWasteModal')">×</button>
+    </div>
+    <form id="quickWasteForm" class="form-grid">
+      <input type="hidden" id="qw-item-id">
+      <label>Quantity wasted<input type="number" id="qw-qty" min="0.01" step="0.01" required></label>
+      <label>Reason
+        <select id="qw-reason">
+          {% for r in ['Expired','Spoiled','Leftovers','Over-prepared','Other'] %}<option>{{ r }}</option>{% endfor %}
+        </select>
+      </label>
+      <div class="modal-actions">
+        <button type="button" class="btn secondary" onclick="closeModal('quickWasteModal')">Cancel</button>
+        <button type="submit" class="btn primary">Save waste log</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

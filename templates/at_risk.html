@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}At-Risk Rescue{% endblock %}
+{% block crumb %}At-Risk Rescue{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <div class="eyebrow">RESCUE BEFORE EXPIRY</div>
+    <h1>At-risk food &amp; NGO alerts</h1>
+    <p>Items expiring within {{ alert_days }} days — cook a quick rescue meal or notify a nearby NGO.</p>
+  </div>
+  <div class="heading-actions">
+    <a class="btn secondary" href="{{ url_for('at_risk', recipes=1) }}">🍳 Generate rescue recipes</a>
+    <a class="btn primary" href="{{ url_for('dashboard') }}">← Back to overview</a>
+  </div>
+</div>
+
+{% if recipes %}
+  <div class="panel" style="margin-bottom:18px;">
+    <div class="panel-heading">
+      <div><h2>Quick rescue recipe ideas</h2><p>Tailored to your items expiring soon.</p></div>
+      <span class="status success">Ready to cook</span>
+    </div>
+    <div class="recipe-box">{{ recipes }}</div>
+  </div>
+{% endif %}
+
+<div class="content-grid">
+  <section class="panel">
+    <div class="panel-heading">
+      <div><h2>Items expiring soon</h2><p>{{ items|length }} item(s) eligible for rescue or donation.</p></div>
+    </div>
+    {% if items %}
+      <div class="item-list">
+        {% for item in items %}
+          <div class="food-row">
+            <div class="food-thumb">{{ item.icon }}</div>
+            <div class="food-info">
+              <strong>{{ item.name }}</strong>
+              <small>{{ item.quantity|round(2) }} {{ item.unit }} · {{ item.category }} · Expires {{ item.expiry_date }}</small>
+            </div>
+            <div class="row-controls">
+              <span class="status {{ item.status_class }}">{{ item.urgency_label }}</span>
+              <form method="post" action="{{ url_for('notify_ngo', item_id=item.id) }}" style="display:inline-flex;gap:6px;align-items:center;">
+                {% if ngos %}
+                  <select name="ngo_id" style="padding:6px 8px;font-size:11.5px;">
+                    {% for ngo in ngos %}
+                      <option value="{{ ngo.id }}">{{ ngo.name }} ({{ ngo.distance_km }} km)</option>
+                    {% endfor %}
+                  </select>
+                {% endif %}
+                <button class="btn tiny primary">Notify NGO</button>
+              </form>
+              <button type="button" class="action-chip chip-use" onclick="consumeItem({{ item.id }})">✓ Used</button>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-state"><span>✓</span><strong>No items at risk</strong><p>Nothing expiring within {{ alert_days }} days.</p></div>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel-heading">
+      <div><h2>NGO notification log</h2><p>Recent alerts drafted or sent to partners.</p></div>
+    </div>
+    {% if history %}
+      <div class="activity-feed">
+        {% for h in history %}
+          <div class="activity-row">
+            <div class="activity-dot {{ 'donated' if h.status == 'Sent' else 'wasted' }}">♡</div>
+            <div class="activity-text">
+              <strong>{{ h.item_name }} → {{ h.ngo_name }}</strong>
+              <small>{{ h.status }} · {{ h.ngo_email }}</small>
+            </div>
+            <span class="activity-time">{{ h.sent_at }}</span>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-small">No NGO notifications logged yet.</div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

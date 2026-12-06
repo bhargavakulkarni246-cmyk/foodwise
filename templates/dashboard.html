@@ -1,0 +1,371 @@
+{% extends "base.html" %}
+{% block title %}Overview{% endblock %}
+{% block crumb %}Overview{% endblock %}
+{% block content %}
+<div id="dashboardRoot">
+  <!-- High-Tech Smart Kitchen Command Hero -->
+  <section class="hero-command">
+    <div class="hero-left">
+      <div class="hero-eyebrow-row">
+        <span class="hero-pill">✦ SMART KITCHEN OS</span>
+        <span class="hero-pill" id="householdSub">{{ payload.settings.household_name }} · {{ payload.settings.area }}</span>
+        <span id="urgencyPulse" class="pulse-chip {{ 'is-alert' if (soon_count + expired_count) > 0 else '' }}">
+          <span class="pulse-dot"></span>
+          {% if (soon_count + expired_count) > 0 %}
+            {{ soon_count + expired_count }} item{{ '' if (soon_count + expired_count) == 1 else 's' }} need attention
+          {% else %}
+            Kitchen in great shape
+          {% endif %}
+        </span>
+      </div>
+      <h1><span id="dynamicGreeting">Good day!</span> <span class="wave">✦</span></h1>
+      <p class="hero-sub">Real-time freshness telemetry, 5-day Sage expiry alerts, and one-click food rescue.</p>
+      <div class="hero-metrics-strip">
+        <div class="hero-chip">Rescue score <strong id="heroRescueChip">{{ payload.rescue_rate }}%</strong></div>
+        <div class="hero-chip">5-day alerts <strong id="heroAlertChip">{{ payload.sage.reminders|length }}</strong></div>
+        <div class="hero-chip">Weekly goal <strong id="heroGoalChip">{{ payload.goal_pct }}%</strong></div>
+      </div>
+    </div>
+
+    <div class="hero-actions">
+      <div class="hero-btn-row">
+        {% if is_logged_in %}
+          <span class="hero-pill" style="background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.2);">👤 {{ active_user.display_name }}</span>
+          <a class="btn btn-glass" href="{{ url_for('login') }}">Switch user</a>
+          <a class="btn btn-glass" href="{{ url_for('logout') }}">Sign out</a>
+        {% else %}
+          <a class="btn btn-glass" href="{{ url_for('login') }}">👤 Sign in</a>
+          <a class="btn btn-glass" href="{{ url_for('register') }}">New account</a>
+        {% endif %}
+      </div>
+      <div class="hero-btn-row">
+        <button type="button" class="btn btn-glass" onclick="openModal('settingsModal')">⚙ Goals</button>
+        <a class="btn btn-glass" href="{{ url_for('inventory') }}">Inventory ↗</a>
+        <button type="button" class="btn btn-cyber" onclick="openModal('quickAddModal'); setExpiryOffset('qa-expiry', 4);">＋ Quick add food</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Sage AI Guide & 5-Day Expiry Reminder Banner -->
+  <div class="sage-banner">
+    <div class="sage-banner-left">
+      <div class="sage-avatar">✦</div>
+      <div>
+        <strong>Sage · Your 5-Day Expiry &amp; Kitchen Guide</strong>
+        <p id="sageBannerText">
+          {% if payload.sage.reminders %}
+            {{ payload.sage.reminders|length }} item{{ '' if payload.sage.reminders|length == 1 else 's' }} within Sage's 5-day expiry reminder window — {{ payload.sage.reminders[0].message }}
+          {% else %}
+            All clear! Sage found zero items expiring in the next 5 days.
+          {% endif %}
+        </p>
+      </div>
+    </div>
+    <div class="heading-actions">
+      <button type="button" class="btn tiny secondary" onclick="toggleSageDrawer(true); switchSageTab('reminders');">5-day alerts ({{ payload.sage.reminders|length }})</button>
+      <button type="button" class="btn tiny primary" onclick="toggleSageDrawer(true); switchSageTab('guide');">Ask Sage</button>
+    </div>
+  </div>
+
+  <div class="stats-grid">
+    <article class="stat-card is-interactive" onclick="switchDashboardTab('fresh')">
+      <div class="stat-top"><span>Total food items</span><span class="stat-icon green">▤</span></div>
+      <div class="stat-number" id="kpi-total">{{ total }}</div>
+      <div class="stat-foot"><span>Active in your kitchen</span><span class="stat-delta">{{ fresh_count }} fresh</span></div>
+    </article>
+
+    <article class="stat-card is-interactive" onclick="switchDashboardTab('soon')">
+      <div class="stat-top"><span>Expiring soon</span><span class="stat-icon amber">◷</span></div>
+      <div class="stat-number" id="kpi-soon">{{ '%02d'|format(soon_count) }}</div>
+      <div class="stat-foot"><span id="kpi-soon-foot">Within the next {{ payload.settings.expiry_alert_days }} days</span></div>
+    </article>
+
+    <article class="stat-card is-interactive" onclick="switchDashboardTab('expired')">
+      <div class="stat-top"><span>Already expired</span><span class="stat-icon red">!</span></div>
+      <div class="stat-number" id="kpi-expired">{{ '%02d'|format(expired_count) }}</div>
+      <div class="stat-foot"><span>Need immediate review</span></div>
+    </article>
+
+    <article class="stat-card is-interactive" onclick="window.location='{{ url_for('analytics') }}'">
+      <div class="stat-top"><span>Food waste logged</span><span class="stat-icon blue">↘</span></div>
+      <div class="stat-number"><span id="kpi-waste">{{ waste_total|round(1) }}</span><small> qty</small></div>
+      <div class="stat-foot"><span>View analytics</span><span class="stat-delta">{{ payload.rescue_rate }}% rescued</span></div>
+    </article>
+  </div>
+
+  <div class="content-grid">
+    <section class="panel expiring-panel">
+      <div class="panel-heading">
+        <div>
+          <h2>Kitchen priority queue</h2>
+          <p>Filter, adjust quantities, or rescue items in one click.</p>
+        </div>
+        <a class="text-link" href="{{ url_for('expiry') }}">Full tracker ↗</a>
+      </div>
+
+      <div class="queue-filter-bar">
+        <input id="dashQueueSearch" class="queue-search" type="search" placeholder="Search items in queue..." oninput="debouncedQueueFilter()">
+        <div class="queue-cat-pills">
+          <button type="button" class="qcat-pill active" onclick="setQueueCategory('', this)">All</button>
+          <button type="button" class="qcat-pill" onclick="setQueueCategory('Vegetables', this)">🥬 Veg</button>
+          <button type="button" class="qcat-pill" onclick="setQueueCategory('Fruits', this)">🍎 Fruit</button>
+          <button type="button" class="qcat-pill" onclick="setQueueCategory('Dairy', this)">🥛 Dairy</button>
+          <button type="button" class="qcat-pill" onclick="setQueueCategory('Bakery', this)">🍞 Bakery</button>
+        </div>
+      </div>
+
+      <div class="tab-bar" role="tablist">
+        <button type="button" class="tab-btn active" data-dash-tab="soon" onclick="switchDashboardTab('soon')">
+          Expiring soon <span class="tab-badge warn" id="tab-count-soon">{{ soon_count }}</span>
+        </button>
+        <button type="button" class="tab-btn" data-dash-tab="expired" onclick="switchDashboardTab('expired')">
+          Expired <span class="tab-badge danger" id="tab-count-expired">{{ expired_count }}</span>
+        </button>
+        <button type="button" class="tab-btn" data-dash-tab="fresh" onclick="switchDashboardTab('fresh')">
+          Fresh <span class="tab-badge" id="tab-count-fresh">{{ fresh_count }}</span>
+        </button>
+        <button type="button" class="tab-btn" data-dash-tab="activity" onclick="switchDashboardTab('activity')">
+          Live activity <span class="tab-badge" id="tab-count-activity">{{ payload.recent_activity|length }}</span>
+        </button>
+      </div>
+
+      <div class="tab-pane active" id="pane-soon" data-dash-pane="soon">
+        {% if soon %}
+          <div class="item-list">
+            {% for item in soon %}
+              <div class="food-row" data-item-id="{{ item.id }}">
+                <div class="food-thumb">{{ item.icon }}</div>
+                <div class="food-info">
+                  <strong>{{ item.name }}</strong>
+                  <small>{{ item.category }} · Expires {{ item.expiry_date }}</small>
+                </div>
+                <div class="row-controls">
+                  <div class="qty-stepper">
+                    <button type="button" onclick="stepItemQuantity({{ item.id }}, -1)">-</button>
+                    <span data-qty-display="{{ item.id }}">{{ item.quantity|round(1) }} {{ item.unit }}</span>
+                    <button type="button" onclick="stepItemQuantity({{ item.id }}, 1)">+</button>
+                  </div>
+                  <span class="status {{ item.status_class }}">{{ item.urgency_label }}</span>
+                  <div class="row-actions">
+                    <button type="button" class="action-chip chip-use" onclick="consumeItem({{ item.id }})">✓ Use</button>
+                    <button type="button" class="action-chip chip-donate" onclick="openDonateModal({{ item.id }})">♡</button>
+                    <button type="button" class="action-chip chip-waste" onclick="openWasteModal({{ item.id }})">↘</button>
+                  </div>
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+        {% else %}
+          <div class="empty-state"><span>✓</span><strong>Nothing expiring soon</strong><p>Your inventory is looking good.</p></div>
+        {% endif %}
+      </div>
+
+      <div class="tab-pane" id="pane-expired" data-dash-pane="expired"></div>
+      <div class="tab-pane" id="pane-fresh" data-dash-pane="fresh"></div>
+      <div class="tab-pane" id="pane-activity" data-dash-pane="activity"></div>
+    </section>
+
+    <section class="panel impact-panel">
+      <div class="panel-heading">
+        <div>
+          <h2>Your food impact</h2>
+          <p>Live rescue rate, weekly goal, and smart kitchen insights.</p>
+        </div>
+        <button type="button" class="btn tiny secondary" onclick="openModal('settingsModal')">Edit goal</button>
+      </div>
+
+      <div class="impact-hero">
+        <div class="rescue-ring">
+          <svg class="ring-svg" viewBox="0 0 92 92">
+            <defs>
+              <linearGradient id="rescueGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#10b981"/>
+                <stop offset="100%" stop-color="#06b6d4"/>
+              </linearGradient>
+            </defs>
+            <circle class="ring-bg" cx="46" cy="46" r="38"></circle>
+            <circle class="ring-fill" id="rescueRingCircle" cx="46" cy="46" r="38" style="stroke-dasharray:{{ ring_circ }};stroke-dashoffset:{{ ring_offset }};"></circle>
+          </svg>
+          <div class="ring-center">
+            <div>
+              <strong id="rescueRateText">{{ payload.rescue_rate }}%</strong>
+              <small>Rescued</small>
+            </div>
+          </div>
+        </div>
+        <div>
+          <div class="impact-number" id="impactSavedNum">{{ saved|round(1) }}<small> units usable</small></div>
+          <p class="muted">Active food currently protected from waste</p>
+        </div>
+      </div>
+
+      <div class="impact-track"><span id="goalProgressBar" style="width:{{ payload.goal_pct }}%"></span></div>
+      <div class="impact-caption">
+        <span id="goalCaptionLeft">Weekly rescue: {{ payload.weekly_rescued }} / {{ payload.settings.weekly_save_goal|round(1) }} units ({{ payload.goal_pct }}%)</span>
+        <strong id="goalCaptionRight">{{ donation_total }} active donations</strong>
+      </div>
+
+      <div class="trend-box">
+        <div class="trend-head">
+          <span>7-day kitchen pulse</span>
+          <div class="trend-legend">
+            <span><i style="background:var(--green)"></i>Used</span>
+            <span><i style="background:var(--cyan)"></i>Donated</span>
+            <span><i style="background:var(--red)"></i>Wasted</span>
+          </div>
+        </div>
+        <div class="trend-chart" id="trendChart"></div>
+      </div>
+
+      <div class="tip-box">
+        <div class="tip-head">
+          <span class="tip-badge" id="insightBadge">DAILY HABIT</span>
+          <button type="button" class="tip-next-btn" onclick="nextInsight()">Next insight →</button>
+        </div>
+        <h3 id="insightTitle">Follow First In, First Out (FIFO)</h3>
+        <p id="insightBody">Place older groceries at the front so they get used first.</p>
+        <div class="tip-footer">
+          <a class="text-link" id="insightAction" href="{{ url_for('inventory') }}">Manage inventory →</a>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="panel bottom-panel">
+    <div class="panel-heading">
+      <div>
+        <h2>Quick actions</h2>
+        <p>Jump straight into rescuing, donating, or asking Sage.</p>
+      </div>
+    </div>
+    <div class="quick-actions">
+      <button type="button" onclick="openModal('quickAddModal'); setExpiryOffset('qa-expiry', 4);">
+        ＋ <span><strong>Quick add item</strong><small>Save directly to inventory</small></span>
+      </button>
+      <a href="{{ url_for('at_risk', recipes=1) }}">
+        🍳 <span><strong>Rescue &amp; NGOs</strong><small>Recipes &amp; nearby NGO alerts</small></span>
+      </a>
+      <a href="{{ url_for('assistant') }}">
+        ✦ <span><strong>Ask Sage Guide</strong><small>5-day alerts &amp; meal coaching</small></span>
+      </a>
+      <a href="{{ url_for('donations') }}">
+        ♡ <span><strong>Share surplus food</strong><small>Coordinate NGO pickups</small></span>
+      </a>
+    </div>
+  </div>
+</div>
+
+<!-- Quick Add Food Modal -->
+<div class="modal-backdrop" id="quickAddModal">
+  <div class="modal">
+    <div class="modal-head">
+      <div><h2>Quick add food item</h2><p>Saved directly to your SQLite inventory without reloading.</p></div>
+      <button type="button" class="close-btn" onclick="closeModal('quickAddModal')">×</button>
+    </div>
+    <form id="quickAddForm" class="form-grid">
+      <label>Food name<input name="name" required placeholder="e.g. Baby spinach"></label>
+      <label>Category
+        <select name="category" required>
+          {% for c in ['Vegetables','Fruits','Dairy','Bakery','Grains','Other'] %}<option>{{ c }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Quantity<input name="quantity" type="number" min="0.01" step="0.01" value="1" required></label>
+      <label>Unit
+        <select name="unit">
+          {% for u in ['pcs','kg','g','litre','ml','pack','bunch','box'] %}<option>{{ u }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Purchase date<input type="date" name="purchase_date" value="{{ today }}" data-today="{{ today }}" required></label>
+      <label>Expiry date
+        <input type="date" name="expiry_date" id="qa-expiry" min="2000-01-01" required>
+        <div class="preset-row">
+          <button type="button" class="preset-chip" onclick="setExpiryOffset('qa-expiry', 2)">+2d</button>
+          <button type="button" class="preset-chip" onclick="setExpiryOffset('qa-expiry', 4)">+4d</button>
+          <button type="button" class="preset-chip" onclick="setExpiryOffset('qa-expiry', 7)">+1w</button>
+          <button type="button" class="preset-chip" onclick="setExpiryOffset('qa-expiry', 14)">+2w</button>
+        </div>
+      </label>
+      <label class="full">Notes<textarea name="notes" rows="2" placeholder="Storage or meal plan note (optional)"></textarea></label>
+      <div class="modal-actions">
+        <button type="button" class="btn secondary" onclick="closeModal('quickAddModal')">Cancel</button>
+        <button type="submit" class="btn primary">Save to inventory</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Quick Donate Modal -->
+<div class="modal-backdrop" id="quickDonateModal">
+  <div class="modal modal-sm">
+    <div class="modal-head">
+      <div><h2>Share surplus food</h2><p id="qd-item-label">Select quantity and recipient</p></div>
+      <button type="button" class="close-btn" onclick="closeModal('quickDonateModal')">×</button>
+    </div>
+    <form id="quickDonateForm" class="form-grid">
+      <input type="hidden" id="qd-item-id">
+      <label>Quantity to donate<input type="number" id="qd-qty" min="0.01" step="0.01" required></label>
+      <label>Nearby NGO / fridge
+        <select id="qd-ngo">
+          <option value="">Choose nearby partner...</option>
+          {% for ngo in payload.ngos %}
+            <option value="{{ ngo.name }}">{{ ngo.name }} ({{ ngo.distance_km }} km)</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="full">Or custom recipient<input id="qd-recipient" placeholder="e.g. Neighbour, Community fridge"></label>
+      <div class="modal-actions">
+        <button type="button" class="btn secondary" onclick="closeModal('quickDonateModal')">Cancel</button>
+        <button type="submit" class="btn primary">List donation</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Quick Waste Modal -->
+<div class="modal-backdrop" id="quickWasteModal">
+  <div class="modal modal-sm">
+    <div class="modal-head">
+      <div><h2>Log food waste</h2><p id="qw-item-label">Record why this item could not be used</p></div>
+      <button type="button" class="close-btn" onclick="closeModal('quickWasteModal')">×</button>
+    </div>
+    <form id="quickWasteForm" class="form-grid">
+      <input type="hidden" id="qw-item-id">
+      <label>Quantity wasted<input type="number" id="qw-qty" min="0.01" step="0.01" required></label>
+      <label>Reason
+        <select id="qw-reason">
+          {% for r in ['Expired','Spoiled','Leftovers','Over-prepared','Other'] %}<option>{{ r }}</option>{% endfor %}
+        </select>
+      </label>
+      <div class="modal-actions">
+        <button type="button" class="btn secondary" onclick="closeModal('quickWasteModal')">Cancel</button>
+        <button type="submit" class="btn primary">Save waste log</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Kitchen Goal & Alert Settings Modal -->
+<div class="modal-backdrop" id="settingsModal">
+  <div class="modal modal-sm">
+    <div class="modal-head">
+      <div><h2>Kitchen goals &amp; alerts</h2><p>Saved in your local FoodWise database.</p></div>
+      <button type="button" class="close-btn" onclick="closeModal('settingsModal')">×</button>
+    </div>
+    <form id="settingsForm" class="form-grid">
+      <label>Kitchen name<input name="household_name" value="{{ payload.settings.household_name }}" required></label>
+      <label>Neighborhood / area<input name="area" value="{{ payload.settings.area }}" required></label>
+      <label>Weekly rescue target (units)<input name="weekly_save_goal" type="number" min="1" step="0.5" value="{{ payload.settings.weekly_save_goal }}" required></label>
+      <label>Expiring soon window (days)<input name="expiry_alert_days" type="number" min="1" max="30" value="{{ payload.settings.expiry_alert_days }}" required></label>
+      <div class="modal-actions">
+        <button type="button" class="btn secondary" onclick="closeModal('settingsModal')">Cancel</button>
+        <button type="submit" class="btn primary">Save preferences</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+  window.__FW_DASHBOARD__ = {{ client_payload|tojson }};
+  window.__FW_INSIGHTS__ = {{ payload.insights|tojson }};
+</script>
+{% endblock %}

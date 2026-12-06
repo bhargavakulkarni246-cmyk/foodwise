@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: foodwise
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --preload --workers 1 --threads 4 --bind 0.0.0.0:$PORT
+    healthCheckPath: /health
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: REQUIRE_LOGIN
+        value: "1"
+      - key: WEB_CONCURRENCY
+        value: "1"
+      # Persistent SQLite storage requires a paid Render plan (Starter or higher).
+      # To enable persistent storage on a paid plan, uncomment the lines below:
+      # - key: FOODWISE_DB_PATH
+      #   value: /var/data/foodwise.db
+    # disk:
+    #   name: foodwise-data
+    #   mountPath: /var/data
+    #   sizeGB: 1

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Create account · FoodWise</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="auth-body">
+  <div class="auth-shell">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <span class="brand-mark">F</span>
+        <div>
+          <strong>FoodWise</strong>
+          <small>Smart Kitchen OS · Multi-User</small>
+        </div>
+      </div>
+
+      <h1>Create your kitchen account</h1>
+      <p class="auth-sub">Launch your own isolated pantry tracker with Sage 5-day expiry alerts.</p>
+
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for cat, msg in messages %}
+          <div class="flash {{ cat }}">{{ msg }}</div>
+        {% endfor %}
+      {% endwith %}
+
+      <form method="post" class="auth-form">
+        <label>Display name
+          <input name="display_name" required placeholder="e.g. Bhargav's Kitchen">
+        </label>
+        <div class="form-grid" style="gap:10px;">
+          <label>Username
+            <input name="username" required placeholder="bhargav">
+          </label>
+          <label>Area / neighborhood
+            <input name="area" value="Bangalore" placeholder="Koramangala">
+          </label>
+        </div>
+        <label>Email
+          <input name="email" type="email" required placeholder="you@example.com">
+        </label>
+        <label>Password (min 4 chars)
+          <input name="password" type="password" minlength="4" required placeholder="Choose a password">
+        </label>
+        <label class="auth-check">
+          <input type="checkbox" name="include_demo" value="1" checked>
+          <span>Include starter groceries so I can test Sage 5-day alerts right away</span>
+        </label>
+        <button type="submit" class="btn primary" style="width:100%;">Create account &amp; launch</button>
+      </form>
+
+      <div class="auth-footer">
+        <span>Already have an account?</span>
+        <a class="text-link" href="{{ url_for('login') }}">Sign in →</a>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

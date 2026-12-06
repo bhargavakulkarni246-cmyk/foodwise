@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+{% block title %}Waste analytics{% endblock %}
+{% block crumb %}Waste analytics{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <div class="eyebrow">LEARN FROM YOUR HABITS</div>
+    <h1>Waste analytics</h1>
+    <p>Compare food rescued vs wasted, spot problem categories, and cut recurring waste.</p>
+  </div>
+  <button type="button" class="btn primary" onclick="openModal('wasteModal')">＋ Log food waste</button>
+</div>
+
+<div class="stats-grid two-stats">
+  <article class="stat-card">
+    <div class="stat-top"><span>Total quantity wasted</span><span class="stat-icon red">↘</span></div>
+    <div class="stat-number">{{ waste_total|round(1) }}<small> qty</small></div>
+    <div class="stat-foot">Across {{ log_count }} waste records</div>
+  </article>
+  <article class="stat-card">
+    <div class="stat-top"><span>Food used &amp; donated</span><span class="stat-icon green">✓</span></div>
+    <div class="stat-number">{{ rescued_total }}<small> qty</small></div>
+    <div class="stat-foot">{{ consumed_total }} used · {{ donated_total }} donated</div>
+  </article>
+  <article class="stat-card">
+    <div class="stat-top"><span>Rescue efficiency</span><span class="stat-icon blue">✦</span></div>
+    <div class="stat-number">{{ rescue_pct }}%</div>
+    <div class="stat-foot">Handled food kept out of bin</div>
+  </article>
+  <article class="stat-card">
+    <div class="stat-top"><span>Waste records</span><span class="stat-icon amber">▥</span></div>
+    <div class="stat-number">{{ log_count }}</div>
+    <div class="stat-foot">Entries in your waste log</div>
+  </article>
+</div>
+
+<div class="content-grid analytics-grid">
+  <section class="panel">
+    <div class="panel-heading">
+      <div><h2>Waste by category</h2><p>Quantity recorded for each food category.</p></div>
+    </div>
+    {% if waste %}
+      {% for row in waste %}
+        <div class="bar-row">
+          <div>
+            <strong>{{ row.category|cat_icon }} {{ row.category }}</strong>
+            <span>{{ row.total|round(1) }} qty ({{ ((row.total / waste_total) * 100)|round|int if waste_total else 0 }}%)</span>
+          </div>
+          <div class="bar-track">
+            <span style="width:{{ (row.total / waste_total * 100) if waste_total else 0 }}%"></span>
+          </div>
+        </div>
+      {% endfor %}
+    {% else %}
+      <div class="empty-state"><strong>No analytics yet</strong><p>Log food waste to see category patterns.</p></div>
+    {% endif %}
+
+    {% if reasons %}
+      <div class="panel-heading" style="margin-top:24px;margin-bottom:8px;">
+        <div><h2>Top waste reasons</h2><p>Why food is going unused.</p></div>
+      </div>
+      {% for r in reasons %}
+        <div class="bar-row">
+          <div>
+            <strong>{{ r.reason }}</strong>
+            <span>{{ r.total|round(1) }} qty · {{ r.cnt }} entry{{ '' if r.cnt == 1 else 's' }}</span>
+          </div>
+          <div class="bar-track">
+            <span style="background:var(--amber);width:{{ (r.total / waste_total * 100) if waste_total else 0 }}%"></span>
+          </div>
+        </div>
+      {% endfor %}
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel-heading">
+      <div><h2>7-day rescue vs waste</h2><p>Daily kitchen balance from your logs.</p></div>
+      <span class="impact-symbol">✦</span>
+    </div>
+    <div class="trend-box" style="margin-top:0;">
+      <div class="trend-head">
+        <span>Past 7 days</span>
+        <div class="trend-legend">
+          <span><i style="background:var(--green)"></i>Used</span>
+          <span><i style="background:var(--blue)"></i>Donated</span>
+          <span><i style="background:var(--red)"></i>Wasted</span>
+        </div>
+      </div>
+      <div class="trend-chart">
+        {% for d in trend_7d %}
+          <div class="trend-col" title="{{ d.date }}: Used {{ d.consumed }}, Donated {{ d.donated }}, Wasted {{ d.wasted }}">
+            <div class="trend-bars">
+              <span class="trend-bar used" style="height:{{ [6, d.consumed_pct]|max }}%"></span>
+              <span class="trend-bar donated" style="height:{{ [6, d.donated_pct]|max }}%"></span>
+              <span class="trend-bar wasted" style="height:{{ [6, d.wasted_pct]|max }}%"></span>
+            </div>
+            <span>{{ d.label }}</span>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="tip-box large-tip">
+      <span class="tip-badge">THIS WEEK'S HABIT</span>
+      {% if waste %}
+        <h3>Focus on {{ waste[0].category }}</h3>
+        <p>{{ waste[0].category }} accounts for your highest waste ({{ waste[0].total|round(1) }} qty). Before shopping, check your inventory first and freeze surplus portions mid-week.</p>
+      {% else %}
+        <h3>Zero waste streak!</h3>
+        <p>Before shopping, check your inventory and make a list. Buying only what you need helps prevent forgotten groceries.</p>
+      {% endif %}
+    </div>
+  </section>
+</div>
+
+<div class="panel table-panel">
+  <div class="panel-heading"><div><h2>Waste log</h2><p>Your recorded food waste history.</p></div></div>
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>Food item</th><th>Category</th><th>Quantity</th><th>Reason</th><th>Date</th><th>Action</th></tr></thead>
+      <tbody>
+        {% for r in logs %}
+          <tr>
+            <td><strong>{{ r.item_name }}</strong></td>
+            <td>{{ r.category }}</td>
+            <td class="tabular">{{ r.quantity|round(2) }} {{ r.unit }}</td>
+            <td><span class="status danger">{{ r.reason }}</span></td>
+            <td class="tabular">{{ r.logged_date }}</td>
+            <td>
+              <form method="post" action="{{ url_for('api_delete_waste', waste_id=r.id) }}" onsubmit="return confirm('Delete this waste record?')">
+                <button class="icon-btn delete" title="Delete record">×</button>
+              </form>
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="6" class="empty-cell">No waste records yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="wasteModal">
+  <div class="modal">
+    <div class="modal-head">
+      <div><h2>Log food waste</h2><p>Record an item that could not be used.</p></div>
+      <button type="button" class="close-btn" onclick="closeModal('wasteModal')">×</button>
+    </div>
+    <form method="post" action="{{ url_for('add_waste') }}" class="form-grid">
+      <label>Food item<input name="item_name" required placeholder="e.g. Lettuce"></label>
+      <label>Category<select name="category">{% for c in ['Vegetables','Fruits','Dairy','Bakery','Grains','Other'] %}<option>{{ c }}</option>{% endfor %}</select></label>
+      <label>Quantity<input name="quantity" type="number" min="0.01" step="0.01" value="1" required></label>
+      <label>Unit<select name="unit">{% for u in ['pcs','kg','g','litre','ml','pack','bunch'] %}<option>{{ u }}</option>{% endfor %}</select></label>
+      <label>Reason<select name="reason">{% for r in ['Expired','Spoiled','Leftovers','Over-prepared','Other'] %}<option>{{ r }}</option>{% endfor %}</select></label>
+      <label>Date<input name="logged_date" type="date" value="{{ today }}" required></label>
+      <div class="modal-actions">
+        <button type="button" class="btn secondary" onclick="closeModal('wasteModal')">Cancel</button>
+        <button class="btn primary">Save record</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

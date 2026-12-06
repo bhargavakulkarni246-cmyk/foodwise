@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · FoodWise</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="auth-body">
+  <div class="auth-shell">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <span class="brand-mark">F</span>
+        <div>
+          <strong>FoodWise</strong>
+          <small>Smart Kitchen OS · Multi-User</small>
+        </div>
+      </div>
+
+      <h1>Sign in to your kitchen</h1>
+      <p class="auth-sub">Each account has its own private inventory, 5-day Sage reminders, waste analytics, and goals.</p>
+
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for cat, msg in messages %}
+          <div class="flash {{ cat }}">{{ msg }}</div>
+        {% endfor %}
+      {% endwith %}
+
+      <form method="post" class="auth-form">
+        <label>Username or email
+          <input name="identifier" required placeholder="e.g. demo or alex@example.com" autofocus>
+        </label>
+        <label>Password
+          <input name="password" type="password" required placeholder="Enter password">
+        </label>
+        <button type="submit" class="btn primary" style="width:100%;">Sign in</button>
+      </form>
+
+      <div class="auth-demo-box">
+        <strong>Starter demo account</strong>
+        <small>Username: <code>demo</code> · Password: <code>foodwise123</code></small>
+      </div>
+
+      <div class="auth-footer">
+        <span>New to FoodWise?</span>
+        <a class="text-link" href="{{ url_for('register') }}">Create your own account →</a>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}Donations{% endblock %}
+{% block crumb %}Donations{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <div class="eyebrow">SHARE WHAT YOU CAN</div>
+    <h1>Food donations</h1>
+    <p>List surplus food, match with nearby NGOs, and track completed pickups.</p>
+  </div>
+  <div class="heading-actions">
+    <button type="button" class="btn secondary" onclick="openModal('ngoModal')">＋ Add NGO partner</button>
+    <button type="button" class="btn primary" onclick="openModal('donationModal')">＋ List surplus food</button>
+  </div>
+</div>
+
+<div class="panel donation-intro">
+  <div class="donation-icon">♡</div>
+  <div>
+    <h2>Good food deserves to be used.</h2>
+    <p>Coordinate pickups with local Bangalore partners or community fridges. You can also move items directly from your Dashboard or Inventory using the ♡ button.</p>
+  </div>
+</div>
+
+{% if ngos %}
+  <div class="ngo-grid">
+    {% for ngo in ngos %}
+      <div class="ngo-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <strong>{{ ngo.name }}</strong>
+          <span class="status info">{{ ngo.distance_km }} km</span>
+        </div>
+        <small>{{ ngo.area or 'Bangalore' }} · {{ ngo.email }}</small>
+        <div style="margin-top:6px;">
+          <button type="button" class="btn tiny secondary" data-ngo-name="{{ ngo.name }}" onclick="document.getElementById('don-recipient').value=this.dataset.ngoName; openModal('donationModal');">Donate to partner</button>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+{% endif %}
+
+<div class="panel table-panel">
+  <div class="panel-heading"><div><h2>Donation listings</h2><p>{{ records|length }} total listings</p></div></div>
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>Food item</th><th>Quantity</th><th>Recipient</th><th>Date listed</th><th>Status</th><th>Action</th></tr></thead>
+      <tbody>
+        {% for r in records %}
+          <tr>
+            <td><strong>{{ r.item_name }}</strong></td>
+            <td class="tabular">{{ r.quantity|round(2) }} {{ r.unit }}</td>
+            <td>{{ r.recipient or 'Not assigned' }}</td>
+            <td class="tabular">{{ r.donation_date }}</td>
+            <td><span class="status {{ 'success' if r.status=='Donated' else 'warning' }}">{{ r.status }}</span></td>
+            <td>
+              {% if r.status != 'Donated' %}
+                <form method="post" action="{{ url_for('update_donation', donation_id=r.id) }}">
+                  <button class="btn tiny secondary">Mark donated</button>
+                </form>
+              {% else %}
+                <span class="muted">Completed</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="6" class="empty-cell">No donation listings yet. Add surplus food to get started.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Add Surplus Donation Modal -->
+<div class="modal-backdrop" id="donationModal">
+  <div class="modal">
+    <div class="modal-head">
+      <div><h2>List surplus food</h2><p>Add food you plan to share.</p></div>
+      <button type="button" class="close-btn" onclick="closeModal('donationModal')">×</button>
+    </div>
+    <form method="post" class="form-grid">
+      <label>Food item<input name="item_name" required placeholder="e.g. Extra bananas"></label>
+      <label>Quantity<input name="quantity" type="number" min="0.01" step="0.01" value="1" required></label>
+      <label>Unit<select name="unit">{% for u in ['pcs','kg','g','litre','pack','bunch','box'] %}<option>{{ u }}</option>{% endfor %}</select></label>
+      <label>Recipient / organization<input name="recipient" id="don-recipient" placeholder="Optional or select partner card"></label>
+      <label class="full">Date listed<input name="donation_date" type="date" value="{{ today }}" required></label>
+      <div class="modal-actions">
+        <button type="button" class="btn secondary" onclick="closeModal('donationModal')">Cancel</button>
+        <button class="btn primary">Add listing</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Add Partner NGO Modal -->
+<div class="modal-backdrop" id="ngoModal">
+  <div class="modal modal-sm">
+    <div class="modal-head">
+      <div><h2>Add NGO or community fridge</h2><p>Save a local donation partner to your database.</p></div>
+      <button type="button" class="close-btn" onclick="closeModal('ngoModal')">×</button>
+    </div>
+    <form method="post" action="{{ url_for('api_ngos') }}" class="form-grid">
+      <label class="full">Partner name<input name="name" required placeholder="e.g. HSR Community Fridge"></label>
+      <label>Email<input type="email" name="email" required placeholder="contact@partner.org"></label>
+      <label>Area<input name="area" placeholder="e.g. HSR Layout"></label>
+      <label class="full">Phone (optional)<input name="phone" placeholder="+91 ..."></label>
+      <div class="modal-actions">
+        <button type="button" class="btn secondary" onclick="closeModal('ngoModal')">Cancel</button>
+        <button class="btn primary">Save partner</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
