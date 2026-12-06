@@ -12,13 +12,23 @@ function closeModal(id) {
   if (modal) modal.classList.remove('show');
 }
 
+function getLiveItemQuantity(item) {
+  if (!item) return 0;
+  const el = document.querySelector(`[data-item-id="${item.id}"]`);
+  if (el && el.dataset && el.dataset.qty !== undefined && el.dataset.qty !== '') {
+    const parsed = Number(el.dataset.qty);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  return item.quantity;
+}
+
 function editItem(item) {
   const form = document.getElementById('editForm');
-  if (!form) return;
+  if (!form || !item) return;
   form.action = `/inventory/${item.id}/edit`;
   document.getElementById('e-name').value = item.name;
   document.getElementById('e-category').value = item.category;
-  document.getElementById('e-quantity').value = item.quantity;
+  document.getElementById('e-quantity').value = formatQty(getLiveItemQuantity(item));
   document.getElementById('e-unit').value = item.unit;
   document.getElementById('e-purchase').value = item.purchase_date;
   document.getElementById('e-expiry').value = item.expiry_date;
@@ -113,9 +123,14 @@ async function apiPost(url, payload, method = 'POST') {
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: method === 'GET' ? undefined : JSON.stringify(payload || {}),
   });
-  const data = await res.json();
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    throw new Error(`Request failed (${res.status} ${res.statusText || 'Invalid response'})`);
+  }
   if (!res.ok || data.ok === false) {
-    throw new Error(data.error || 'Request failed');
+    throw new Error(data.error || `Request failed (${res.status})`);
   }
   return data;
 }
@@ -147,8 +162,10 @@ async function stepItemQuantity(itemId, delta) {
     } else {
       const span = document.querySelector(`[data-qty-display="${itemId}"]`);
       if (span) span.textContent = formatQty(res.quantity);
-      const tr = document.querySelector(`tr[data-item-id="${itemId}"]`);
-      if (tr) tr.dataset.qty = res.quantity;
+      const row = document.querySelector(`[data-item-id="${itemId}"]`);
+      if (row) row.dataset.qty = res.quantity;
+      const mapped = window.__FW_ITEM_MAP__.get(Number(itemId));
+      if (mapped) mapped.quantity = res.quantity;
     }
   } catch (err) {
     showToast(err.message, { isError: true });
@@ -167,6 +184,8 @@ function applyOutcomeToPage(res) {
       const span = document.querySelector(`[data-qty-display="${res.item_id}"]`);
       if (span) span.textContent = formatQty(res.remaining);
       if (el.dataset) el.dataset.qty = res.remaining;
+      const mapped = window.__FW_ITEM_MAP__.get(Number(res.item_id));
+      if (mapped) mapped.quantity = res.remaining;
     } else {
       el.style.transition = 'opacity .2s ease, transform .2s ease';
       el.style.opacity = '0';
@@ -182,7 +201,8 @@ function applyOutcomeToPage(res) {
 
 async function consumeItem(itemId, qty = null) {
   try {
-    const res = await apiPost(`/api/items/${itemId}/consume`, qty ? { quantity: qty } : {});
+    const hasQty = qty !== null && qty !== undefined && qty !== '';
+    const res = await apiPost(`/api/items/${itemId}/consume`, hasQty ? { quantity: qty } : {});
     applyOutcomeToPage(res);
   } catch (err) {
     showToast(err.message, { isError: true });
@@ -198,11 +218,12 @@ function openDonateModal(itemOrId) {
   const item = resolveItemArg(itemOrId);
   const modal = document.getElementById('quickDonateModal');
   if (!modal || !item) return;
+  const liveQty = getLiveItemQuantity(item);
   document.getElementById('qd-item-id').value = item.id;
-  document.getElementById('qd-item-label').textContent = `${item.name} (${formatQty(item.quantity)} ${item.unit} available)`;
+  document.getElementById('qd-item-label').textContent = `${item.name} (${formatQty(liveQty)} ${item.unit} available)`;
   const qtyInput = document.getElementById('qd-qty');
-  qtyInput.value = formatQty(item.quantity);
-  qtyInput.max = item.quantity;
+  qtyInput.value = formatQty(liveQty);
+  qtyInput.max = liveQty;
   openModal('quickDonateModal');
 }
 
@@ -210,11 +231,12 @@ function openWasteModal(itemOrId) {
   const item = resolveItemArg(itemOrId);
   const modal = document.getElementById('quickWasteModal');
   if (!modal || !item) return;
+  const liveQty = getLiveItemQuantity(item);
   document.getElementById('qw-item-id').value = item.id;
-  document.getElementById('qw-item-label').textContent = `${item.name} (${formatQty(item.quantity)} ${item.unit})`;
+  document.getElementById('qw-item-label').textContent = `${item.name} (${formatQty(liveQty)} ${item.unit})`;
   const qtyInput = document.getElementById('qw-qty');
-  qtyInput.value = formatQty(item.quantity);
-  qtyInput.max = item.quantity;
+  qtyInput.value = formatQty(liveQty);
+  qtyInput.max = liveQty;
   openModal('quickWasteModal');
 }
 
@@ -294,7 +316,7 @@ function debouncedQueueFilter() {
 
 function matchesQueueFilter(item) {
   const q = (document.getElementById('dashQueueSearch')?.value || '').trim().toLowerCase();
-  const matchQ = !q || item.name.toLowerCase().includes(q) || (item.notes || '').toLowerCase().includes(q);
+  const matchQ = !q || (item.name || '').toLowerCase().includes(q) || (item.notes || '').toLowerCase().includes(q);
   const matchCat = !queueCategoryFilter || item.category === queueCategoryFilter;
   return matchQ && matchCat;
 }
@@ -469,6 +491,7 @@ function bindSharedActionModals() {
       try {
         const res = await apiPost(`/api/items/${itemId}/donate`, { quantity: qty, recipient });
         closeModal('quickDonateModal');
+        donateForm.reset();
         applyOutcomeToPage(res);
       } catch (err) {
         showToast(err.message, { isError: true });
@@ -486,6 +509,7 @@ function bindSharedActionModals() {
       try {
         const res = await apiPost(`/api/items/${itemId}/waste`, { quantity: qty, reason });
         closeModal('quickWasteModal');
+        wasteForm.reset();
         applyOutcomeToPage(res);
       } catch (err) {
         showToast(err.message, { isError: true });
@@ -499,6 +523,7 @@ function initDashboard() {
   if (window.__FW_DASHBOARD__) {
     renderDashboard(window.__FW_DASHBOARD__);
   }
+  refreshSageStatus();
 
   const quickAddForm = document.getElementById('quickAddForm');
   if (quickAddForm) {
@@ -735,7 +760,7 @@ function renderSageState(agent) {
                 <p>${escapeHtml(r.message)}</p>
                 <div class="row-actions">
                   <button type="button" class="action-chip chip-use" onclick="consumeItem(${r.item_id})">✓ Used</button>
-                  <button type="button" class="action-chip" onclick="switchSageTab('guide'); askSageInDrawer('Give me a quick recipe using ${escapeHtml(r.item_name)}')">🍳 Recipe</button>
+                  <button type="button" class="action-chip" data-recipe-item="${escapeHtml(r.item_name)}" onclick="switchSageTab('guide'); askSageInDrawer('Give me a quick recipe using ' + this.dataset.recipeItem)">🍳 Recipe</button>
                   <button type="button" class="action-chip" onclick="dismissSageReminder(${r.id})">Dismiss</button>
                 </div>
               </div>`;
@@ -745,16 +770,20 @@ function renderSageState(agent) {
   }
 
   const msgs = document.getElementById('sageDrawerMessages');
-  if (msgs && agent.history) {
+  if (msgs) {
     const welcome = `<div class="chat-bubble assistant">Hi, I'm Sage! I send 5-day expiry reminders and guide you on recipes, storage, and zero-waste habits.</div>`;
-    const histHtml = agent.history
-      .map(
-        (m) =>
-          `<div class="chat-bubble ${m.role === 'user' ? 'user' : 'assistant'}">${escapeHtml(m.content)}</div>`
-      )
-      .join('');
-    msgs.innerHTML = welcome + histHtml;
-    msgs.scrollTop = msgs.scrollHeight;
+    if (agent.history) {
+      const histHtml = agent.history
+        .map(
+          (m) =>
+            `<div class="chat-bubble ${m.role === 'user' ? 'user' : 'assistant'}">${escapeHtml(m.content)}</div>`
+        )
+        .join('');
+      msgs.innerHTML = welcome + histHtml;
+      msgs.scrollTop = msgs.scrollHeight;
+    } else if (!msgs.children.length) {
+      msgs.innerHTML = welcome;
+    }
   }
 }
 
@@ -806,15 +835,21 @@ async function askSageInDrawer(text) {
 
 async function enableBrowserExpiryAlerts() {
   if (!('Notification' in window)) return;
-  const perm = await Notification.requestPermission();
-  if (perm === 'granted') {
-    showToast('Browser 5-day expiry alerts enabled!');
-    const res = await fetch('/api/agent/status').then((r) => r.json());
-    const first = res?.agent?.reminders?.[0];
-    if (first) {
-      new Notification(`Sage · ${first.item_name}`, { body: first.message });
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm === 'granted') {
+      showToast('Browser 5-day expiry alerts enabled!');
+      const res = await fetch('/api/agent/status').then((r) => r.json());
+      const first = res?.agent?.reminders?.[0];
+      if (first) {
+        new Notification(`Sage · ${first.item_name}`, { body: first.message });
+      }
+      refreshSageStatus();
+    } else if (perm === 'denied') {
+      showToast('Browser notifications are blocked in your browser settings.', { isError: true });
     }
-    refreshSageStatus();
+  } catch (err) {
+    showToast(err.message || 'Could not enable browser alerts.', { isError: true });
   }
 }
 
