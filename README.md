@@ -2,6 +2,8 @@
 
 FoodWise is a multi-user smart kitchen inventory, 5-day expiry reminder, waste analytics, and surplus donation web app featuring **Sage** (your AI Kitchen Guide).
 
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/bhargavakulkarni246-cmyk/foodwise)
+
 ## Key Features
 - **Multi-User Accounts & Isolation**: Sign up at `/register` or sign in at `/login`. Each user gets an isolated inventory, waste log, donation list, kitchen goals, Sage 5-day reminders, and Sage chat history.
 - **High-Tech Overview Dashboard (`/`)**: Live freshness telemetry, one-click `Use / Donate / Waste` with **Undo**, inline quantity steppers, live queue search/category filters, animated Rescue Ring, and 7-day kitchen pulse chart.
@@ -29,8 +31,15 @@ FoodWise is a multi-user smart kitchen inventory, 5-day expiry reminder, waste a
    - `REQUIRE_LOGIN=1`
    - `SECRET_KEY=<strong-random-secret>`
 
-### Option 3: Cloud Deployment (Render / Gunicorn)
-The project includes `Procfile` (`gunicorn app:app --workers 2 --threads 4 --bind 0.0.0.0:$PORT`) and `render.yaml`.
-- Set `REQUIRE_LOGIN=1` and a strong `SECRET_KEY` in environment variables.
-- Configure persistent disk storage and set `FOODWISE_DB_PATH` to the mounted path so `foodwise.db` persists across restarts.
-- Optional AI & Email: set `ANTHROPIC_API_KEY` for Claude-powered Sage replies and `SMTP_USER` / `SMTP_PASS` for NGO email alerts.
+### Option 3: One-Click Cloud Deployment (Render Blueprint)
+The repo root includes a Render Blueprint in [`render.yaml`](render.yaml) and [`Procfile`](Procfile) (`gunicorn app:app --preload --workers 1 --threads 4 --bind 0.0.0.0:$PORT`).
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/bhargavakulkarni246-cmyk/foodwise)
+
+1. Click **Deploy to Render** above (or connect your fork in Render via **New + → Blueprint**).
+2. Render automatically provisions the `foodwise` Python web service with:
+   - Health check at `/health`
+   - Auto-generated `SECRET_KEY`
+   - `REQUIRE_LOGIN=1`, `WEB_CONCURRENCY=1`, `FORCE_HTTPS=1`, and default `USER_LAT` / `USER_LNG`
+3. **Database persistence (SQLite)**: On Render's `free` plan, local disk storage is ephemeral. To persist `foodwise.db` across deploys and restarts, upgrade `plan` to `starter` (or higher) and uncomment `FOODWISE_DB_PATH` and the `disk:` block in `render.yaml`.
+4. **Optional AI & Email**: In the Render Dashboard (**Environment** tab), add `ANTHROPIC_API_KEY` (and optionally `ANTHROPIC_MODEL`) for Claude-powered Sage replies, and `SMTP_USER` / `SMTP_PASS` for NGO email alerts.

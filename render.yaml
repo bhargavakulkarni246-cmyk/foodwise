@@ -1,3 +1,4 @@
+# Render Blueprint specification: https://render.com/docs/blueprint-spec
 services:
   - type: web
     name: foodwise
@@ -13,8 +14,28 @@ services:
         value: "1"
       - key: WEB_CONCURRENCY
         value: "1"
-      # Persistent SQLite storage requires a paid Render plan (Starter or higher).
-      # To enable persistent storage on a paid plan, uncomment the lines below:
+      - key: FORCE_HTTPS
+        value: "1"
+      # Default household coordinates for nearby NGO distance matching (Bangalore)
+      - key: USER_LAT
+        value: "12.9716"
+      - key: USER_LNG
+        value: "77.5946"
+      # Optional AI & Email integrations (set in Render Dashboard -> Environment,
+      # or uncomment with `sync: false` to be prompted during Blueprint setup):
+      # - key: ANTHROPIC_API_KEY
+      #   sync: false
+      # - key: ANTHROPIC_MODEL
+      #   value: claude-haiku-5-5
+      # - key: SMTP_USER
+      #   sync: false
+      # - key: SMTP_PASS
+      #   sync: false
+      #
+      # Database persistence (SQLite):
+      # FoodWise stores data in SQLite (foodwise.db). On Render's `free` plan, the
+      # container filesystem is ephemeral. For persistent storage across restarts/deploys,
+      # change `plan: free` to `plan: starter` (or higher) and uncomment below:
       # - key: FOODWISE_DB_PATH
       #   value: /var/data/foodwise.db
     # disk:
