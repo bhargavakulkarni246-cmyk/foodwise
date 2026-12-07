@@ -1,0 +1,258 @@
+{% extends "base.html" %}
+{% block title %}Restaurants &amp; Shopping Marts{% endblock %}
+{% block crumb %}Restaurants &amp; Marts Surplus Hub{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <div class="eyebrow">COMMERCIAL FOOD RESCUE NETWORK · BANGALORE</div>
+    <h1>Restaurants &amp; Shopping Marts Hub <span class="wave">🏪</span></h1>
+    <p>Restaurants, bakeries, supermarkets, and shopping marts can list unsold or near-expiry food before its use-before cutoff for rapid NGO pickup.</p>
+  </div>
+  <div class="heading-actions">
+    <a class="btn secondary" href="{{ url_for('donations') }}">♡ Bangalore NGOs ({{ ngos|length }})</a>
+    <button type="button" class="btn primary" onclick="openModal('surplusModal'); setSurplusPreset('tonight')">＋ List wasting food / surplus</button>
+  </div>
+</div>
+
+<div class="stats-grid">
+  <article class="stat-card">
+    <div class="stat-top"><span>Active surplus batches</span><span class="stat-icon green">🏪</span></div>
+    <div class="stat-number">{{ stats.available }}</div>
+    <div class="stat-foot"><span>Ready for immediate rescue</span><span class="stat-delta">Live in Bangalore</span></div>
+  </article>
+  <article class="stat-card">
+    <div class="stat-top"><span>Units up for pickup</span><span class="stat-icon amber">◷</span></div>
+    <div class="stat-number">{{ stats.total_qty }}<small> qty</small></div>
+    <div class="stat-foot"><span>Meals, crates &amp; retail packs</span></div>
+  </article>
+  <article class="stat-card">
+    <div class="stat-top"><span>Claimed by NGOs</span><span class="stat-icon blue">🚚</span></div>
+    <div class="stat-number">{{ stats.claimed }}</div>
+    <div class="stat-foot"><span>Pickup in progress</span></div>
+  </article>
+  <article class="stat-card">
+    <div class="stat-top"><span>Batches rescued</span><span class="stat-icon green">✓</span></div>
+    <div class="stat-number">{{ stats.rescued }}</div>
+    <div class="stat-foot"><span>Kept out of landfill</span></div>
+  </article>
+</div>
+
+<div class="toolbar">
+  <form class="search-form" method="get">
+    <select name="type" onchange="this.form.submit()">
+      <option value="">All business types</option>
+      {% for t in ['Restaurant','Shopping Mart','Bakery / Cafe','Supermarket','Catering / Hotel','Community Kitchen'] %}
+        <option value="{{ t }}" {{ 'selected' if btype == t else '' }}>{{ t }}</option>
+      {% endfor %}
+    </select>
+    <select name="area" onchange="this.form.submit()">
+      <option value="">All Bangalore areas</option>
+      {% for a in bangalore_areas %}
+        {% set short_a = a.split('(')[0].strip() %}
+        <option value="{{ short_a }}" {{ 'selected' if area_f == short_a else '' }}>{{ short_a }}</option>
+      {% endfor %}
+    </select>
+    <select name="status" onchange="this.form.submit()">
+      <option value="">All statuses</option>
+      {% for st in ['Available','Claimed','Rescued'] %}
+        <option value="{{ st }}" {{ 'selected' if status_f == st else '' }}>{{ st }}</option>
+      {% endfor %}
+    </select>
+    {% if btype or area_f or status_f %}
+      <a class="btn secondary" href="{{ url_for('surplus_hub') }}">Reset</a>
+    {% endif %}
+  </form>
+  <span class="result-count">{{ listings|length }} listing{{ '' if listings|length == 1 else 's' }}</span>
+</div>
+
+<div class="surplus-grid">
+  {% for s in listings %}
+    <article class="panel surplus-card {{ 'is-rescued' if s.status == 'Rescued' else '' }}" data-surplus-id="{{ s.id }}">
+      <div class="surplus-card-top">
+        <div class="surplus-badges">
+          <span class="btype-pill">{{ s.business_type }}</span>
+          <span class="status {{ 'success' if s.status == 'Rescued' else ('info' if s.status == 'Claimed' else 'warning') }}">{{ s.status }}</span>
+        </div>
+        <span class="distance-pill">📍 {{ s.area }} · {{ s.distance_km }} km</span>
+      </div>
+
+      <div class="surplus-title-row">
+        <div class="food-thumb">{{ s.icon }}</div>
+        <div>
+          <h3>{{ s.item_name }}</h3>
+          <small class="muted">{{ s.business_name }} · {{ s.quantity|round(1) }} {{ s.unit }} · {{ s.category }}</small>
+        </div>
+      </div>
+
+      <div class="use-before-box">
+        <div>
+          <strong>⏰ Use before: {{ s.use_before_date }} · {{ s.use_before_display }}</strong>
+          <small>{{ s.use_before_countdown }}</small>
+        </div>
+        {% if s.dietary_tags %}
+          <span class="tag-chip">{{ s.dietary_tags }}</span>
+        {% endif %}
+      </div>
+
+      {% if s.pickup_notes %}
+        <p class="surplus-note">📦 {{ s.pickup_notes }}</p>
+      {% endif %}
+
+      <div class="surplus-meta-row">
+        <span>🤝 Partner: <strong>{{ s.matched_ngo or (ngos[0].name if ngos else 'Nearest Bangalore NGO') }}</strong></span>
+        {% if s.contact_phone %}
+          <span>📞 {{ s.contact_phone }}</span>
+        {% endif %}
+      </div>
+
+      <div class="surplus-actions">
+        {% if s.status == 'Available' %}
+          <button type="button" class="btn tiny primary" onclick="claimSurplus({{ s.id }}, '{{ (s.matched_ngo or (ngos[0].name if ngos else ''))|e }}')">🚚 Claim pickup</button>
+          <button type="button" class="btn tiny secondary" onclick="rescueSurplus({{ s.id }})">✓ Mark rescued</button>
+        {% elif s.status == 'Claimed' %}
+          <button type="button" class="btn tiny primary" onclick="rescueSurplus({{ s.id }})">✓ Confirm rescued</button>
+        {% endif %}
+        <button type="button" class="btn tiny ghost" onclick="copySurplusAlert('{{ s.business_name|e }}', '{{ s.item_name|e }}', '{{ s.quantity|round(1) }} {{ s.unit|e }}', '{{ s.area|e }}', '{{ s.use_before_date }} {{ s.use_before_display }}', '{{ (s.matched_ngo or 'Bangalore NGO')|e }}')">📋 Copy alert</button>
+      </div>
+    </article>
+  {% else %}
+    <div class="panel" style="grid-column:1 / -1;">
+      <div class="empty-state">
+        <span>🏪</span>
+        <strong>No surplus batches match these filters</strong>
+        <p>List unsold food from a restaurant or shopping mart, or reset filters above.</p>
+      </div>
+    </div>
+  {% endfor %}
+</div>
+
+<!-- List Restaurant / Shopping Mart Surplus Modal -->
+<div class="modal-backdrop" id="surplusModal">
+  <div class="modal">
+    <div class="modal-head">
+      <div><h2>List Restaurant / Mart Surplus</h2><p>Publish food that would go to waste before its use-before cutoff.</p></div>
+      <button type="button" class="close-btn" onclick="closeModal('surplusModal')">×</button>
+    </div>
+    <form method="post" class="form-grid">
+      <label>Business / Store name
+        <input name="business_name" required value="{{ settings.household_name if settings.account_type in ('Restaurant','Shopping Mart') else '' }}" placeholder="e.g. FreshBasket Mart / Spice Kitchen">
+      </label>
+      <label>Business type
+        <select name="business_type" required>
+          {% for t in ['Restaurant','Shopping Mart','Bakery / Cafe','Supermarket','Catering / Hotel'] %}
+            <option value="{{ t }}" {{ 'selected' if settings.account_type == t else '' }}>{{ t }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Surplus food / batch
+        <input name="item_name" required placeholder="e.g. Day-end pastries / Spinach crates / Veg biryani">
+      </label>
+      <label>Category
+        <select name="category">
+          {% for c in ['Cooked Meals','Bakery','Vegetables','Fruits','Dairy','Packaged / Mart','Grains','Other'] %}
+            <option>{{ c }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Quantity
+        <input name="quantity" type="number" min="0.1" step="0.1" value="10" required>
+      </label>
+      <label>Unit
+        <select name="unit">
+          {% for u in ['portions','kg','packs','crates','boxes','litre','pcs'] %}<option>{{ u }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Use before date
+        <input name="use_before_date" id="sur-date" type="date" value="{{ today }}" required>
+        <div class="preset-row">
+          <button type="button" class="preset-chip" onclick="setSurplusPreset('tonight')">Tonight 10 PM</button>
+          <button type="button" class="preset-chip" onclick="setSurplusPreset('tomorrow_noon')">Tomorrow 2 PM</button>
+          <button type="button" class="preset-chip" onclick="setSurplusPreset('tomorrow_eve')">Tomorrow 8 PM</button>
+        </div>
+      </label>
+      <label>Use before exact time
+        <input name="use_before_time" id="sur-time" type="time" value="22:00" required>
+      </label>
+      <label>Bangalore neighborhood
+        <select name="area">
+          {% for a in bangalore_areas %}
+            {% set short_a = a.split('(')[0].strip() %}
+            <option value="{{ short_a }}" {{ 'selected' if short_a in settings.area else '' }}>{{ short_a }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Preferred Bangalore NGO
+        <select name="matched_ngo">
+          <option value="">Auto-match nearest NGO</option>
+          {% for ngo in ngos %}
+            <option value="{{ ngo.name }}">{{ ngo.name }} ({{ ngo.distance_km }} km)</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Dietary / storage tags
+        <input name="dietary_tags" placeholder="e.g. Veg · Refrigerated / Sealed">
+      </label>
+      <label>Contact phone (optional)
+        <input name="contact_phone" placeholder="+91 98...">
+      </label>
+      <label class="full">Pickup instructions
+        <textarea name="pickup_notes" rows="2" placeholder="e.g. Collect from back gate before 10:00 PM; bring thermal bags"></textarea>
+      </label>
+      <div class="modal-actions">
+        <button type="button" class="btn secondary" onclick="closeModal('surplusModal')">Cancel</button>
+        <button type="submit" class="btn primary">Publish surplus batch</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+  function setSurplusPreset(mode) {
+    const dEl = document.getElementById('sur-date');
+    const tEl = document.getElementById('sur-time');
+    if (!dEl || !tEl) return;
+    const target = new Date();
+    if (mode === 'tonight') {
+      tEl.value = '22:00';
+    } else if (mode === 'tomorrow_noon') {
+      target.setDate(target.getDate() + 1);
+      tEl.value = '14:00';
+    } else {
+      target.setDate(target.getDate() + 1);
+      tEl.value = '20:00';
+    }
+    const y = target.getFullYear();
+    const m = String(target.getMonth() + 1).padStart(2, '0');
+    const d = String(target.getDate()).padStart(2, '0');
+    dEl.value = `${y}-${m}-${d}`;
+  }
+
+  async function claimSurplus(id, ngoName) {
+    try {
+      const res = await apiPost(`/api/surplus/${id}/claim`, { ngo_name: ngoName });
+      showToast(res.message);
+      setTimeout(() => window.location.reload(), 450);
+    } catch (err) {
+      showToast(err.message, { isError: true });
+    }
+  }
+
+  async function rescueSurplus(id) {
+    try {
+      const res = await apiPost(`/api/surplus/${id}/rescue`, {});
+      showToast(res.message);
+      setTimeout(() => window.location.reload(), 450);
+    } catch (err) {
+      showToast(err.message, { isError: true });
+    }
+  }
+
+  function copySurplusAlert(biz, item, qty, area, deadline, ngo) {
+    const msg = `FoodWise Surplus Alert (${area}): ${biz} has ${qty} of ${item} available for rescue. Use before ${deadline}. Suggested partner: ${ngo}.`;
+    navigator.clipboard?.writeText(msg).then(
+      () => showToast('Pickup alert copied to clipboard!'),
+      () => showToast(msg)
+    );
+  }
+</script>
+{% endblock %}

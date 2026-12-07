@@ -5,8 +5,8 @@
 <div class="page-heading">
   <div>
     <div class="eyebrow">YOUR FOOD COLLECTION</div>
-    <h1>Inventory</h1>
-    <p>Search, adjust quantities inline, or act on expiring groceries in one click.</p>
+    <h1>Inventory &amp; Use-Before Deadlines</h1>
+    <p>Search, adjust quantities inline, see exact use-before cutoffs, or publish surplus to the Hub.</p>
   </div>
   <button type="button" class="btn primary" onclick="openModal('addModal'); setExpiryOffset('add-expiry', 4);">＋ Add food item</button>
 </div>
@@ -16,12 +16,12 @@
     <input id="invSearch" name="q" value="{{ q }}" placeholder="Search food items..." oninput="debouncedFilterInventory()">
     <select id="invCategory" name="category" onchange="filterInventoryTable()">
       <option value="">All categories</option>
-      {% for c in ['Vegetables','Fruits','Dairy','Bakery','Grains','Other'] %}
+      {% for c in ['Vegetables','Fruits','Dairy','Bakery','Grains','Cooked Meals','Packaged / Mart','Other'] %}
         <option {{ 'selected' if category==c else '' }}>{{ c }}</option>
       {% endfor %}
     </select>
     <select id="invSort" onchange="filterInventoryTable()" aria-label="Sort inventory">
-      <option value="expiry">Sort: Expiry soonest</option>
+      <option value="expiry">Sort: Use-before soonest</option>
       <option value="name">Sort: Name (A–Z)</option>
       <option value="qty">Sort: Quantity</option>
     </select>
@@ -45,9 +45,9 @@
           <th>Food item</th>
           <th>Category</th>
           <th>Quantity</th>
-          <th>Purchase date</th>
-          <th>Expiry date</th>
-          <th>Status</th>
+          <th>Purchased</th>
+          <th>Use before</th>
+          <th>Status &amp; Cutoff</th>
           <th>Actions</th>
         </tr>
       </thead>
@@ -56,7 +56,7 @@
           <tr data-item-id="{{ item.id }}" data-name="{{ item.name|lower }}" data-category="{{ item.category }}" data-status="{{ item.status }}" data-days="{{ item.days_left }}" data-qty="{{ item.quantity }}">
             <td>
               <strong>{{ item.icon }} {{ item.name }}</strong>
-              {% if item.notes %}<small class="table-note">{{ item.notes }}</small>{% endif %}
+              <small class="table-note">{{ item.notes or item.safety_note }}</small>
             </td>
             <td>{{ item.category }}</td>
             <td>
@@ -68,14 +68,19 @@
               <small class="muted"> {{ item.unit }}</small>
             </td>
             <td class="tabular">{{ item.purchase_date }}</td>
-            <td class="tabular">{{ item.expiry_date }}</td>
+            <td class="tabular">
+              <strong>{{ item.expiry_date }}</strong>
+              <small class="table-note">⏰ Before {{ item.use_before_display }}</small>
+            </td>
             <td>
               <span class="status {{ item.status_class }}">{{ item.status }} · {{ item.urgency_label }}</span>
+              <small class="table-note">{{ item.use_before_countdown }}</small>
             </td>
             <td>
               <div class="action-buttons">
                 <button type="button" class="action-chip chip-use" onclick="consumeItem({{ item.id }})" title="Mark as used">✓ Use</button>
                 <button type="button" class="action-chip chip-donate" onclick='openDonateModal({{ item|tojson }})' title="Donate surplus">♡</button>
+                <button type="button" class="action-chip" onclick="publishToSurplusHub({{ item.id }})" title="Publish to Restaurants & Marts Surplus Hub">🏪</button>
                 <button type="button" class="action-chip chip-waste" onclick='openWasteModal({{ item|tojson }})' title="Log waste">↘</button>
                 <button type="button" class="icon-btn" title="Edit" onclick='editItem({{ item|tojson }})'>✎</button>
                 <form method="post" action="{{ url_for('delete_item', item_id=item.id) }}" onsubmit="return confirm('Remove this item?')">
@@ -100,25 +105,26 @@
 <div class="modal-backdrop" id="addModal">
   <div class="modal">
     <div class="modal-head">
-      <div><h2>Add food item</h2><p>Enter the details for your inventory.</p></div>
+      <div><h2>Add food item</h2><p>Set exact use-before date and time for Sage alerts.</p></div>
       <button type="button" class="close-btn" onclick="closeModal('addModal')">×</button>
     </div>
     <form method="post" class="form-grid">
       <label>Food name<input name="name" required placeholder="e.g. Spinach"></label>
-      <label>Category<select name="category" required>{% for c in ['Vegetables','Fruits','Dairy','Bakery','Grains','Other'] %}<option>{{ c }}</option>{% endfor %}</select></label>
+      <label>Category<select name="category" required>{% for c in ['Vegetables','Fruits','Dairy','Bakery','Grains','Cooked Meals','Packaged / Mart','Other'] %}<option>{{ c }}</option>{% endfor %}</select></label>
       <label>Quantity<input name="quantity" type="number" min="0.01" step="0.01" value="1" required></label>
-      <label>Unit<select name="unit">{% for u in ['pcs','kg','g','litre','ml','pack','bunch','box'] %}<option>{{ u }}</option>{% endfor %}</select></label>
+      <label>Unit<select name="unit">{% for u in ['pcs','kg','g','litre','ml','pack','bunch','box','portions'] %}<option>{{ u }}</option>{% endfor %}</select></label>
       <label>Purchase date<input type="date" name="purchase_date" value="{{ today }}" required></label>
-      <label>Expiry date
+      <label>Use before date
         <input type="date" name="expiry_date" id="add-expiry" min="2000-01-01" required>
         <div class="preset-row">
+          <button type="button" class="preset-chip" onclick="setExpiryOffset('add-expiry', 0)">Today</button>
           <button type="button" class="preset-chip" onclick="setExpiryOffset('add-expiry', 2)">+2d</button>
           <button type="button" class="preset-chip" onclick="setExpiryOffset('add-expiry', 4)">+4d</button>
           <button type="button" class="preset-chip" onclick="setExpiryOffset('add-expiry', 7)">+1w</button>
-          <button type="button" class="preset-chip" onclick="setExpiryOffset('add-expiry', 14)">+2w</button>
         </div>
       </label>
-      <label class="full">Notes<textarea name="notes" rows="2" placeholder="Optional notes"></textarea></label>
+      <label>Use before time<input type="time" name="use_before_time" value="20:00" required></label>
+      <label>Notes<input name="notes" placeholder="Optional storage or meal note"></label>
       <div class="modal-actions">
         <button type="button" class="btn secondary" onclick="closeModal('addModal')">Cancel</button>
         <button class="btn primary">Save item</button>
@@ -131,17 +137,18 @@
 <div class="modal-backdrop" id="editModal">
   <div class="modal">
     <div class="modal-head">
-      <div><h2>Edit food item</h2><p>Update your inventory details.</p></div>
+      <div><h2>Edit food item</h2><p>Update your inventory details and use-before cutoff.</p></div>
       <button type="button" class="close-btn" onclick="closeModal('editModal')">×</button>
     </div>
     <form method="post" id="editForm" class="form-grid">
       <label>Food name<input name="name" id="e-name" required></label>
-      <label>Category<select name="category" id="e-category">{% for c in ['Vegetables','Fruits','Dairy','Bakery','Grains','Other'] %}<option>{{ c }}</option>{% endfor %}</select></label>
+      <label>Category<select name="category" id="e-category">{% for c in ['Vegetables','Fruits','Dairy','Bakery','Grains','Cooked Meals','Packaged / Mart','Other'] %}<option>{{ c }}</option>{% endfor %}</select></label>
       <label>Quantity<input name="quantity" id="e-quantity" type="number" min="0.01" step="0.01" required></label>
-      <label>Unit<input name="unit" id="e-unit" required></label>
+      <label>Unit<select name="unit" id="e-unit">{% for u in ['pcs','kg','g','litre','ml','pack','bunch','box','portions'] %}<option>{{ u }}</option>{% endfor %}</select></label>
       <label>Purchase date<input type="date" name="purchase_date" id="e-purchase" required></label>
-      <label>Expiry date<input type="date" name="expiry_date" id="e-expiry" required></label>
-      <label class="full">Notes<textarea name="notes" id="e-notes" rows="2"></textarea></label>
+      <label>Use before date<input type="date" name="expiry_date" id="e-expiry" required></label>
+      <label>Use before time<input type="time" name="use_before_time" id="e-time" value="20:00" required></label>
+      <label>Notes<input name="notes" id="e-notes" placeholder="Optional notes"></label>
       <div class="modal-actions">
         <button type="button" class="btn secondary" onclick="closeModal('editModal')">Cancel</button>
         <button class="btn primary">Update item</button>
@@ -160,7 +167,7 @@
     <form id="quickDonateForm" class="form-grid">
       <input type="hidden" id="qd-item-id">
       <label>Quantity to donate<input type="number" id="qd-qty" min="0.01" step="0.01" required></label>
-      <label>Nearby NGO / fridge
+      <label>Nearby Bangalore NGO
         <select id="qd-ngo">
           <option value="">Choose nearby partner...</option>
           {% for ngo in ngos %}

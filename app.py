@@ -23,10 +23,16 @@ from services import (
     SAGE_NAME,
     SAGE_TITLE,
     SAGE_REMINDER_DAYS,
+    BANGALORE_AREAS,
+    BANGALORE_NGOS,
     haversine_km,
+    resolve_area_coords,
+    get_use_before_guidance,
+    format_use_before_time,
     send_email,
     draft_donation_message,
     recipe_ideas,
+    suggest_smart_recipes,
     ask_sage_agent,
     build_sage_reminder_message,
     generate_smart_insights,
@@ -45,6 +51,8 @@ CATEGORY_ICONS = {
     "Dairy": "🥛",
     "Bakery": "🍞",
     "Grains": "🌾",
+    "Cooked Meals": "🍛",
+    "Packaged / Mart": "🛒",
     "Other": "🧺",
 }
 
@@ -103,17 +111,17 @@ def _ensure_column(db, table_name, column_name, ddl_suffix):
 def _seed_starter_data(db, user_id):
     today = date.today()
     demo = [
-        ("Spinach", "Vegetables", 2, "bunch", today.isoformat(), (today + timedelta(days=1)).isoformat(), "Use in dal or soup", user_id),
-        ("Fresh milk", "Dairy", 1, "litre", today.isoformat(), (today + timedelta(days=2)).isoformat(), "", user_id),
-        ("Tomatoes", "Vegetables", 6, "pcs", today.isoformat(), (today + timedelta(days=4)).isoformat(), "", user_id),
-        ("Apples", "Fruits", 5, "pcs", today.isoformat(), (today + timedelta(days=8)).isoformat(), "", user_id),
-        ("Brown bread", "Bakery", 1, "pack", today.isoformat(), (today - timedelta(days=1)).isoformat(), "Demo expired item", user_id),
-        ("Paneer", "Dairy", 200, "g", today.isoformat(), (today + timedelta(days=6)).isoformat(), "", user_id),
+        ("Spinach", "Vegetables", 2, "bunch", today.isoformat(), (today + timedelta(days=1)).isoformat(), "18:30", "Use in dal or palak paneer", user_id),
+        ("Fresh milk", "Dairy", 1, "litre", today.isoformat(), (today + timedelta(days=2)).isoformat(), "19:00", "Keep on middle fridge shelf", user_id),
+        ("Tomatoes", "Vegetables", 6, "pcs", today.isoformat(), (today + timedelta(days=4)).isoformat(), "20:00", "", user_id),
+        ("Apples", "Fruits", 5, "pcs", today.isoformat(), (today + timedelta(days=8)).isoformat(), "20:00", "", user_id),
+        ("Brown bread", "Bakery", 1, "pack", today.isoformat(), (today - timedelta(days=1)).isoformat(), "20:00", "Demo expired item — inspect or freeze early", user_id),
+        ("Paneer", "Dairy", 200, "g", today.isoformat(), (today + timedelta(days=3)).isoformat(), "21:00", "Great for paneer bhurji or palak paneer", user_id),
     ]
     db.executemany(
         """INSERT INTO items
-        (name,category,quantity,unit,purchase_date,expiry_date,notes,user_id)
-        VALUES (?,?,?,?,?,?,?,?)""",
+        (name,category,quantity,unit,purchase_date,expiry_date,use_before_time,notes,user_id)
+        VALUES (?,?,?,?,?,?,?,?,?)""",
         demo,
     )
     db.execute(
@@ -126,7 +134,116 @@ def _seed_starter_data(db, user_id):
         """INSERT INTO donations
         (item_name,quantity,unit,recipient,status,donation_date,user_id)
         VALUES (?,?,?,?,?,?,?)""",
-        ("Extra bananas", 6, "pcs", "Community fridge", "Available", today.isoformat(), user_id),
+        ("Extra bananas", 6, "pcs", "Indiranagar Zero-Waste Community Fridge", "Available", today.isoformat(), user_id),
+    )
+
+
+def _seed_surplus_hub(db):
+    today = date.today()
+    tomorrow = (today + timedelta(days=1)).isoformat()
+    sample_listings = [
+        (
+            1,
+            "Namma Artisanal Bakery",
+            "Bakery / Cafe",
+            "Indiranagar",
+            12.9784,
+            77.6408,
+            "Fresh Sourdough, Multigrain Loaves & Croissants",
+            "Bakery",
+            18,
+            "packs",
+            today.isoformat(),
+            "21:30",
+            "Veg · Freshly baked today",
+            "Pickup from back counter near 100ft Road before closing",
+            "+91 80 4512 9011",
+            "Indiranagar Zero-Waste Community Fridge",
+            "Available",
+        ),
+        (
+            1,
+            "FreshBasket Shopping Mart",
+            "Shopping Mart",
+            "Koramangala",
+            12.9352,
+            77.6245,
+            "Near-Expiry Milk Cartons, Curd Cups & Fresh Paneer",
+            "Dairy",
+            14,
+            "kg",
+            tomorrow,
+            "18:00",
+            "Veg · Cold-chain stored (4°C)",
+            "Bring insulated crates; loading bay gate 2",
+            "+91 80 4512 9022",
+            "Robin Hood Army · Koramangala Chapter",
+            "Available",
+        ),
+        (
+            1,
+            "Spice Courtyard Kitchen",
+            "Restaurant",
+            "HSR Layout",
+            12.9121,
+            77.6446,
+            "Surplus Veg Biryani, Dal Tadka & Tandoori Rotis",
+            "Cooked Meals",
+            35,
+            "portions",
+            today.isoformat(),
+            "22:30",
+            "Veg · Hot packed in food-grade trays",
+            "Collect after dinner service (9:30 PM - 10:30 PM)",
+            "+91 80 4512 9033",
+            "HSR Roti Bank & Seva Kitchen",
+            "Available",
+        ),
+        (
+            1,
+            "GreenValley Supermarket",
+            "Supermarket",
+            "Whitefield",
+            12.9698,
+            77.7500,
+            "Surplus Spinach, Tomatoes, Bananas & Carrots Crates",
+            "Vegetables",
+            28,
+            "kg",
+            tomorrow,
+            "19:00",
+            "Vegan · Grade-B fresh produce",
+            "Ready at produce dispatch desk near ITPL Main Road",
+            "+91 80 4512 9044",
+            "Whitefield Annadanam & Relief Trust",
+            "Available",
+        ),
+        (
+            1,
+            "Jayanagar Tiffin House",
+            "Restaurant",
+            "Jayanagar",
+            12.9308,
+            77.5838,
+            "Idli Batter, Steamed Idlis & Sambar Pots",
+            "Cooked Meals",
+            22,
+            "portions",
+            today.isoformat(),
+            "21:00",
+            "Veg · Hygienically packed",
+            "Call 15 mins prior for counter handover",
+            "+91 80 4512 9055",
+            "No Food Waste · Jayanagar Center",
+            "Available",
+        ),
+    ]
+    db.executemany(
+        """INSERT INTO surplus_listings
+        (user_id, business_name, business_type, area, lat, lng, item_name, category, quantity, unit,
+         use_before_date, use_before_time, dietary_tags, pickup_notes, contact_phone, matched_ngo, status)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        sample_listings,
     )
 
 
@@ -140,6 +257,7 @@ def init_db():
                 email TEXT NOT NULL UNIQUE,
                 password_hash TEXT NOT NULL,
                 display_name TEXT NOT NULL,
+                account_type TEXT NOT NULL DEFAULT 'Household',
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP
             );
             CREATE TABLE IF NOT EXISTS items (
@@ -151,6 +269,7 @@ def init_db():
                 unit TEXT NOT NULL DEFAULT 'pcs',
                 purchase_date TEXT NOT NULL,
                 expiry_date TEXT NOT NULL,
+                use_before_time TEXT DEFAULT '20:00',
                 notes TEXT DEFAULT '',
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP
             );
@@ -175,14 +294,16 @@ def init_db():
                 donation_date TEXT NOT NULL
             );
             """)
+            _ensure_column(db, "users", "account_type", "TEXT NOT NULL DEFAULT 'Household'")
             _ensure_column(db, "items", "user_id", "INTEGER NOT NULL DEFAULT 1")
+            _ensure_column(db, "items", "use_before_time", "TEXT DEFAULT '20:00'")
             _ensure_column(db, "waste_logs", "user_id", "INTEGER NOT NULL DEFAULT 1")
             _ensure_column(db, "donations", "user_id", "INTEGER NOT NULL DEFAULT 1")
 
             if db.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
                 db.execute(
-                    """INSERT INTO users (id, username, email, password_hash, display_name)
-                    VALUES (1, 'demo', 'demo@foodwise.local', ?, 'Demo Kitchen')""",
+                    """INSERT INTO users (id, username, email, password_hash, display_name, account_type)
+                    VALUES (1, 'demo', 'demo@foodwise.local', ?, 'Guest Kitchen', 'Household')""",
                     (generate_password_hash("foodwise123"),),
                 )
             if db.execute("SELECT COUNT(*) FROM items").fetchone()[0] == 0:
@@ -200,7 +321,31 @@ def init_extra():
                 phone TEXT DEFAULT '',
                 area TEXT DEFAULT '',
                 lat REAL NOT NULL,
-                lng REAL NOT NULL
+                lng REAL NOT NULL,
+                accepted_types TEXT DEFAULT '',
+                pickup_hours TEXT DEFAULT '',
+                notes TEXT DEFAULT ''
+            );
+            CREATE TABLE IF NOT EXISTS surplus_listings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL DEFAULT 1,
+                business_name TEXT NOT NULL,
+                business_type TEXT NOT NULL DEFAULT 'Restaurant',
+                area TEXT NOT NULL DEFAULT 'Koramangala',
+                lat REAL NOT NULL DEFAULT 12.9716,
+                lng REAL NOT NULL DEFAULT 77.5946,
+                item_name TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT 'Cooked Meals',
+                quantity REAL NOT NULL DEFAULT 1,
+                unit TEXT NOT NULL DEFAULT 'kg',
+                use_before_date TEXT NOT NULL,
+                use_before_time TEXT NOT NULL DEFAULT '21:30',
+                dietary_tags TEXT DEFAULT '',
+                pickup_notes TEXT DEFAULT '',
+                contact_phone TEXT DEFAULT '',
+                matched_ngo TEXT DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'Available',
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
             );
             CREATE TABLE IF NOT EXISTS notifications (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -245,7 +390,10 @@ def init_extra():
                 weekly_save_goal REAL NOT NULL DEFAULT 10,
                 expiry_alert_days INTEGER NOT NULL DEFAULT 3,
                 household_name TEXT NOT NULL DEFAULT 'My Kitchen',
-                area TEXT NOT NULL DEFAULT 'Bangalore',
+                area TEXT NOT NULL DEFAULT 'Bangalore (Central / MG Road)',
+                account_type TEXT NOT NULL DEFAULT 'Household',
+                lat REAL NOT NULL DEFAULT 12.9716,
+                lng REAL NOT NULL DEFAULT 77.5946,
                 updated_at TEXT DEFAULT CURRENT_TIMESTAMP
             );
             CREATE TABLE IF NOT EXISTS undo_tokens (
@@ -281,8 +429,14 @@ def init_extra():
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP
             );
             """)
-            for tbl in ("notifications", "consumed_logs", "activity_logs", "undo_tokens", "agent_reminders", "agent_messages"):
+            for tbl in ("notifications", "consumed_logs", "activity_logs", "undo_tokens", "agent_reminders", "agent_messages", "surplus_listings"):
                 _ensure_column(db, tbl, "user_id", "INTEGER NOT NULL DEFAULT 1")
+            _ensure_column(db, "ngos", "accepted_types", "TEXT DEFAULT ''")
+            _ensure_column(db, "ngos", "pickup_hours", "TEXT DEFAULT ''")
+            _ensure_column(db, "ngos", "notes", "TEXT DEFAULT ''")
+            _ensure_column(db, "user_settings", "account_type", "TEXT NOT NULL DEFAULT 'Household'")
+            _ensure_column(db, "user_settings", "lat", "REAL NOT NULL DEFAULT 12.9716")
+            _ensure_column(db, "user_settings", "lng", "REAL NOT NULL DEFAULT 77.5946")
 
             db.executescript("""
             CREATE INDEX IF NOT EXISTS idx_items_expiry ON items(user_id, expiry_date);
@@ -291,17 +445,33 @@ def init_extra():
             CREATE INDEX IF NOT EXISTS idx_consumed_date ON consumed_logs(user_id, consumed_date);
             CREATE INDEX IF NOT EXISTS idx_donations_date_status ON donations(user_id, donation_date, status);
             CREATE INDEX IF NOT EXISTS idx_reminders_active ON agent_reminders(user_id, is_dismissed, days_left);
+            CREATE INDEX IF NOT EXISTS idx_surplus_status ON surplus_listings(status, use_before_date);
             """)
 
-            if db.execute("SELECT COUNT(*) FROM ngos").fetchone()[0] == 0:
-                db.executemany(
-                    "INSERT INTO ngos (name,email,phone,area,lat,lng) VALUES (?,?,?,?,?,?)",
-                    [
-                        ("Test NGO Koramangala", "replace-with-real-email@example.com", "", "Koramangala", 12.9352, 77.6245),
-                        ("Test NGO Indiranagar", "replace-with-real-email@example.com", "", "Indiranagar", 12.9784, 77.6408),
-                        ("Test NGO Whitefield", "replace-with-real-email@example.com", "", "Whitefield", 12.9698, 77.7500),
-                    ],
-                )
+            # Replace old placeholder test NGOs and ensure all Bangalore & surrounding NGOs exist
+            db.execute("DELETE FROM ngos WHERE email = 'replace-with-real-email@example.com'")
+            existing_ngo_names = {r["name"] for r in db.execute("SELECT name FROM ngos").fetchall()}
+            for ngo in BANGALORE_NGOS:
+                if ngo["name"] not in existing_ngo_names:
+                    db.execute(
+                        """INSERT INTO ngos (name, email, phone, area, lat, lng, accepted_types, pickup_hours, notes)
+                        VALUES (?,?,?,?,?,?,?,?,?)""",
+                        (
+                            ngo["name"],
+                            ngo["email"],
+                            ngo["phone"],
+                            ngo["area"],
+                            ngo["lat"],
+                            ngo["lng"],
+                            ngo["accepted_types"],
+                            ngo["pickup_hours"],
+                            ngo["notes"],
+                        ),
+                    )
+
+            if db.execute("SELECT COUNT(*) FROM surplus_listings").fetchone()[0] == 0:
+                _seed_surplus_hub(db)
+
             if db.execute("SELECT COUNT(*) FROM household_settings").fetchone()[0] == 0:
                 db.execute(
                     """INSERT INTO household_settings (id, weekly_save_goal, expiry_alert_days, household_name, area)
@@ -310,15 +480,17 @@ def init_extra():
             if db.execute("SELECT COUNT(*) FROM user_settings WHERE user_id = 1").fetchone()[0] == 0:
                 legacy = db.execute("SELECT * FROM household_settings WHERE id = 1").fetchone()
                 if legacy:
+                    lat, lng = resolve_area_coords(legacy["area"], USER_LAT, USER_LNG)
                     db.execute(
-                        """INSERT INTO user_settings (user_id, weekly_save_goal, expiry_alert_days, household_name, area)
-                        VALUES (1, ?, ?, ?, ?)""",
-                        (legacy["weekly_save_goal"], legacy["expiry_alert_days"], legacy["household_name"], legacy["area"]),
+                        """INSERT INTO user_settings (user_id, weekly_save_goal, expiry_alert_days, household_name, area, account_type, lat, lng)
+                        VALUES (1, ?, ?, ?, ?, 'Household', ?, ?)""",
+                        (legacy["weekly_save_goal"], legacy["expiry_alert_days"], legacy["household_name"], legacy["area"], lat, lng),
                     )
                 else:
                     db.execute(
-                        """INSERT INTO user_settings (user_id, weekly_save_goal, expiry_alert_days, household_name, area)
-                        VALUES (1, 10, 3, 'My Kitchen', 'Bangalore')"""
+                        """INSERT INTO user_settings (user_id, weekly_save_goal, expiry_alert_days, household_name, area, account_type, lat, lng)
+                        VALUES (1, 10, 3, 'My Kitchen', 'Bangalore (Central / MG Road)', 'Household', ?, ?)""",
+                        (USER_LAT, USER_LNG),
                     )
 
 
@@ -326,16 +498,16 @@ def current_user(db=None):
     db = db or get_db()
     uid = session.get("user_id")
     if uid:
-        row = db.execute("SELECT id, username, email, display_name FROM users WHERE id = ?", (uid,)).fetchone()
+        row = db.execute("SELECT id, username, email, display_name, account_type FROM users WHERE id = ?", (uid,)).fetchone()
         if row:
             return dict(row)
         session.pop("user_id", None)
     if REQUIRE_LOGIN:
         return None
-    row = db.execute("SELECT id, username, email, display_name FROM users WHERE id = 1").fetchone()
+    row = db.execute("SELECT id, username, email, display_name, account_type FROM users WHERE id = 1").fetchone()
     if row:
         return dict(row)
-    return {"id": 1, "username": "demo", "email": "demo@foodwise.local", "display_name": "Demo Kitchen"}
+    return {"id": 1, "username": "demo", "email": "demo@foodwise.local", "display_name": "Guest Kitchen", "account_type": "Household"}
 
 
 def current_user_id(db=None):
@@ -400,6 +572,8 @@ def enrich_item(row, alert_days=3, today_val=None):
     item["status_class"] = "danger" if d < 0 else ("warning" if d <= alert_days else "success")
     item["urgency_label"] = urgency_label(d)
     item["icon"] = category_icon(item.get("category"))
+    guidance = get_use_before_guidance(item)
+    item.update(guidance)
     return item
 
 
@@ -407,13 +581,21 @@ def get_settings(db, user_id=None):
     uid = user_id or current_user_id(db) or 1
     row = db.execute("SELECT * FROM user_settings WHERE user_id = ?", (uid,)).fetchone()
     if row:
-        return dict(row)
+        d = dict(row)
+        if not d.get("lat") or not d.get("lng"):
+            lat, lng = resolve_area_coords(d.get("area"), USER_LAT, USER_LNG)
+            d["lat"] = lat
+            d["lng"] = lng
+        return d
     return {
         "user_id": uid,
         "weekly_save_goal": 10.0,
         "expiry_alert_days": 3,
         "household_name": "My Kitchen",
-        "area": "Bangalore",
+        "area": "Bangalore (Central / MG Road)",
+        "account_type": "Household",
+        "lat": USER_LAT,
+        "lng": USER_LNG,
     }
 
 
@@ -436,12 +618,44 @@ def log_activity(db, action_type, item_name, category="Other", quantity=0, unit=
     return cur.lastrowid
 
 
-def get_ngos_with_distance(db):
+def get_ngos_with_distance(db, user_id=None):
+    settings = get_settings(db, user_id)
+    base_lat = float(settings.get("lat") or USER_LAT)
+    base_lng = float(settings.get("lng") or USER_LNG)
     ngos = [dict(r) for r in db.execute("SELECT * FROM ngos").fetchall()]
     for n in ngos:
-        n["distance_km"] = round(haversine_km(USER_LAT, USER_LNG, n["lat"], n["lng"]), 1)
+        n["distance_km"] = round(haversine_km(base_lat, base_lng, n["lat"], n["lng"]), 1)
     ngos.sort(key=lambda x: x["distance_km"])
     return ngos
+
+
+def get_surplus_listings(db, user_id=None, status_filter=None, type_filter=None, area_filter=None):
+    settings = get_settings(db, user_id)
+    base_lat = float(settings.get("lat") or USER_LAT)
+    base_lng = float(settings.get("lng") or USER_LNG)
+    sql = "SELECT * FROM surplus_listings WHERE 1=1"
+    args = []
+    if status_filter:
+        sql += " AND status = ?"
+        args.append(status_filter)
+    if type_filter:
+        sql += " AND business_type = ?"
+        args.append(type_filter)
+    if area_filter:
+        sql += " AND LOWER(area) LIKE ?"
+        args.append(f"%{area_filter.lower()}%")
+    sql += " ORDER BY CASE status WHEN 'Available' THEN 0 WHEN 'Claimed' THEN 1 ELSE 2 END, use_before_date ASC, use_before_time ASC, id DESC"
+    rows = [dict(r) for r in db.execute(sql, args).fetchall()]
+    for r in rows:
+        r["distance_km"] = round(haversine_km(base_lat, base_lng, float(r["lat"] or USER_LAT), float(r["lng"] or USER_LNG)), 1)
+        guidance = get_use_before_guidance({
+            "category": r["category"],
+            "expiry_date": r["use_before_date"],
+            "use_before_time": r["use_before_time"],
+        })
+        r.update(guidance)
+        r["icon"] = category_icon(r.get("category"))
+    return rows
 
 
 def sync_sage_reminders(db, enriched_items=None, user_id=None):
@@ -590,12 +804,18 @@ def build_dashboard_payload(db, user_id=None):
     goal_target = max(1.0, float(settings.get("weekly_save_goal") or 10))
     goal_pct = min(100, round((weekly_rescued / goal_target) * 100))
 
+    # Tangible environmental & financial impact estimates (India household/retail average)
+    est_rupees_saved = int(round((consumed_total + donated_qty) * 85 + saved * 45))
+    est_co2_saved = round((consumed_total + donated_qty) * 0.9 + saved * 0.4, 1)
+
     recent_activity = [
         dict(r)
         for r in db.execute("SELECT * FROM activity_logs WHERE user_id = ? ORDER BY id DESC LIMIT 12", (uid,)).fetchall()
     ]
     insights = generate_smart_insights(items, waste_rows, settings, lambda exp: days_left(exp, today_val))
-    ngos = get_ngos_with_distance(db)
+    ngos = get_ngos_with_distance(db, uid)
+    surplus_active = get_surplus_listings(db, uid, status_filter="Available")
+    top_recipes = suggest_smart_recipes(items, limit=3)
     sage = sync_sage_reminders(db, items, uid)
 
     return {
@@ -617,6 +837,10 @@ def build_dashboard_payload(db, user_id=None):
         "saved": round(saved, 1),
         "rescue_rate": rescue_rate,
         "goal_pct": goal_pct,
+        "est_rupees_saved": est_rupees_saved,
+        "est_co2_saved": est_co2_saved,
+        "surplus_count": len(surplus_active),
+        "top_recipes": top_recipes,
         "settings": settings,
         "recent_activity": recent_activity,
         "insights": insights,
@@ -641,12 +865,17 @@ def cat_icon_filter(value):
 
 @app.context_processor
 def inject_globals():
+    uid = current_user_id() if has_app_context() else None
+    db = get_db() if has_app_context() else None
+    settings = get_settings(db, uid) if (db and uid) else None
     return {
         "today": date.today().isoformat(),
         "category_icons": CATEGORY_ICONS,
+        "bangalore_areas": list(BANGALORE_AREAS.keys()),
         "sage_name": SAGE_NAME,
         "sage_reminder_days": SAGE_REMINDER_DAYS,
         "active_user": current_user() if has_app_context() else None,
+        "active_settings": settings,
         "is_logged_in": bool(session.get("user_id")) if has_app_context() else False,
     }
 
@@ -669,8 +898,9 @@ def login():
         if user and check_password_hash(user["password_hash"], password):
             session["user_id"] = user["id"]
             flash(f"Welcome back, {user['display_name']}!", "success")
-            next_url = request.args.get("next") or url_for("dashboard")
-            return redirect(next_url)
+            raw_next = (request.args.get("next") or "").strip()
+            safe_next = raw_next if raw_next.startswith("/") and not raw_next.startswith("//") else url_for("dashboard")
+            return redirect(safe_next)
         flash("Invalid username/email or password.", "error")
     return render_template("login.html")
 
@@ -682,7 +912,10 @@ def register():
         username = request.form.get("username", "").strip().lower()
         email = request.form.get("email", "").strip().lower()
         display_name = request.form.get("display_name", "").strip() or username
-        area = request.form.get("area", "").strip() or "Bangalore"
+        area = request.form.get("area", "").strip() or "Bangalore (Central / MG Road)"
+        account_type = request.form.get("account_type", "Household").strip() or "Household"
+        if account_type not in ("Household", "Restaurant", "Shopping Mart"):
+            account_type = "Household"
         password = request.form.get("password", "")
         include_demo = request.form.get("include_demo") == "1"
 
@@ -699,14 +932,16 @@ def register():
             return render_template("register.html")
 
         cur = db.execute(
-            "INSERT INTO users (username, email, password_hash, display_name) VALUES (?,?,?,?)",
-            (username, email, generate_password_hash(password), display_name),
+            "INSERT INTO users (username, email, password_hash, display_name, account_type) VALUES (?,?,?,?,?)",
+            (username, email, generate_password_hash(password), display_name, account_type),
         )
         new_uid = cur.lastrowid
+        lat, lng = resolve_area_coords(area, USER_LAT, USER_LNG)
+        ws_label = display_name if account_type != "Household" else f"{display_name}'s Kitchen"
         db.execute(
-            """INSERT INTO user_settings (user_id, weekly_save_goal, expiry_alert_days, household_name, area)
-            VALUES (?, 10, 3, ?, ?)""",
-            (new_uid, f"{display_name}'s Kitchen", area),
+            """INSERT INTO user_settings (user_id, weekly_save_goal, expiry_alert_days, household_name, area, account_type, lat, lng)
+            VALUES (?, 10, 3, ?, ?, ?, ?, ?)""",
+            (new_uid, ws_label, area, account_type, lat, lng),
         )
         if include_demo:
             _seed_starter_data(db, new_uid)
@@ -720,22 +955,19 @@ def register():
 @app.route("/logout", methods=["POST", "GET"])
 def logout():
     session.pop("user_id", None)
-    flash("Signed out cleanly.", "success")
+    flash("Signed out — continuing in optional guest mode.", "success")
     return redirect(url_for("login") if REQUIRE_LOGIN else url_for("dashboard"))
 
 
 @app.route("/api/auth/me", methods=["GET"])
 def api_auth_me():
     db = get_db()
-    users = [
-        dict(r)
-        for r in db.execute("SELECT id, username, display_name FROM users ORDER BY id ASC").fetchall()
-    ]
+    cnt = db.execute("SELECT COUNT(*) FROM users").fetchone()[0]
     return jsonify(
         ok=True,
         user=current_user(db),
         is_authenticated=bool(session.get("user_id")),
-        users_count=len(users),
+        users_count=cnt,
     )
 
 
@@ -791,13 +1023,14 @@ def inventory():
             date.fromisoformat(expiry_date)
             category = data["category"]
             unit = data["unit"]
+            use_before_time = (data.get("use_before_time") or "").strip() or get_use_before_guidance({"category": category})["use_before_time"]
             db.execute(
                 """INSERT INTO items
-                (user_id,name,category,quantity,unit,purchase_date,expiry_date,notes)
-                VALUES (?,?,?,?,?,?,?,?)""",
-                (uid, name, category, quantity, unit, purchase_date, expiry_date, data.get("notes", "").strip()),
+                (user_id,name,category,quantity,unit,purchase_date,expiry_date,use_before_time,notes)
+                VALUES (?,?,?,?,?,?,?,?,?)""",
+                (uid, name, category, quantity, unit, purchase_date, expiry_date, use_before_time, data.get("notes", "").strip()),
             )
-            log_activity(db, "added", name, category, quantity, unit, f"Expires {expiry_date}", uid)
+            log_activity(db, "added", name, category, quantity, unit, f"Use before {expiry_date} {format_use_before_time(use_before_time)}", uid)
             sync_sage_reminders(db, user_id=uid)
             db.commit()
             flash("Food item added to your inventory.", "success")
@@ -817,7 +1050,7 @@ def inventory():
         args.append(category)
     sql += " ORDER BY expiry_date ASC"
     items = [enrich_item(row, alert_days, today_val) for row in db.execute(sql, args).fetchall()]
-    ngos = get_ngos_with_distance(db)
+    ngos = get_ngos_with_distance(db, uid)
     return render_template(
         "inventory.html",
         active="inventory",
@@ -861,9 +1094,10 @@ def edit_item(item_id):
         date.fromisoformat(expiry_date)
         category = data["category"]
         unit = data["unit"]
+        use_before_time = (data.get("use_before_time") or "").strip() or get_use_before_guidance({"category": category})["use_before_time"]
         db.execute(
             """UPDATE items SET name=?, category=?, quantity=?, unit=?,
-            purchase_date=?, expiry_date=?, notes=? WHERE id=? AND user_id=?""",
+            purchase_date=?, expiry_date=?, use_before_time=?, notes=? WHERE id=? AND user_id=?""",
             (
                 name,
                 category,
@@ -871,12 +1105,13 @@ def edit_item(item_id):
                 unit,
                 purchase_date,
                 expiry_date,
+                use_before_time,
                 data.get("notes", "").strip(),
                 item_id,
                 uid,
             ),
         )
-        log_activity(db, "updated", name, category, quantity, unit, f"Expires {expiry_date}", uid)
+        log_activity(db, "updated", name, category, quantity, unit, f"Use before {expiry_date} {format_use_before_time(use_before_time)}", uid)
         sync_sage_reminders(db, user_id=uid)
         db.commit()
         flash("Inventory item updated.", "success")
@@ -894,7 +1129,7 @@ def expiry():
     today_val = date.today()
     raw_items = db.execute("SELECT * FROM items WHERE user_id = ? ORDER BY expiry_date ASC", (uid,)).fetchall()
     items = [enrich_item(r, alert_days, today_val) for r in raw_items]
-    ngos = get_ngos_with_distance(db)
+    ngos = get_ngos_with_distance(db, uid)
     grouped = {
         "expired": [i for i in items if i["days_left"] < 0],
         "soon": [i for i in items if 0 <= i["days_left"] <= alert_days],
@@ -1018,8 +1253,11 @@ def donations():
             flash("Enter a valid donation record.", "error")
         return redirect(url_for("donations"))
     records = db.execute("SELECT * FROM donations WHERE user_id = ? ORDER BY donation_date DESC, id DESC", (uid,)).fetchall()
-    ngos = get_ngos_with_distance(db)
-    return render_template("donations.html", active="donations", records=records, ngos=ngos)
+    ngos = get_ngos_with_distance(db, uid)
+    area_filter = request.args.get("area", "").strip()
+    if area_filter:
+        ngos = [n for n in ngos if area_filter.lower() in (n.get("area") or "").lower()]
+    return render_template("donations.html", active="donations", records=records, ngos=ngos, area_filter=area_filter)
 
 
 @app.route("/donations/<int:donation_id>/status", methods=["POST"])
@@ -1044,9 +1282,76 @@ def update_donation(donation_id):
     return redirect(url_for("donations"))
 
 
+@app.route("/surplus-hub", methods=["GET", "POST"])
+def surplus_hub():
+    db = get_db()
+    uid = current_user_id(db)
+    if request.method == "POST":
+        data = request.form
+        try:
+            business_name = data.get("business_name", "").strip()
+            item_name = data.get("item_name", "").strip()
+            qty = float(data.get("quantity", "1"))
+            if not business_name or not item_name or qty <= 0:
+                raise ValueError
+            business_type = data.get("business_type", "Restaurant").strip() or "Restaurant"
+            area = data.get("area", "Koramangala").strip() or "Koramangala"
+            category = data.get("category", "Cooked Meals").strip() or "Cooked Meals"
+            unit = data.get("unit", "portions").strip() or "portions"
+            use_before_date = data.get("use_before_date", date.today().isoformat()).strip()
+            date.fromisoformat(use_before_date)
+            use_before_time = (data.get("use_before_time") or "21:30").strip()
+            dietary_tags = data.get("dietary_tags", "").strip()
+            pickup_notes = data.get("pickup_notes", "").strip()
+            contact_phone = data.get("contact_phone", "").strip()
+            matched_ngo = data.get("matched_ngo", "").strip()
+            lat, lng = resolve_area_coords(area, USER_LAT, USER_LNG)
+
+            db.execute(
+                """INSERT INTO surplus_listings
+                (user_id, business_name, business_type, area, lat, lng, item_name, category, quantity, unit,
+                 use_before_date, use_before_time, dietary_tags, pickup_notes, contact_phone, matched_ngo, status)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    uid, business_name, business_type, area, lat, lng, item_name, category, qty, unit,
+                    use_before_date, use_before_time, dietary_tags, pickup_notes, contact_phone, matched_ngo, "Available",
+                ),
+            )
+            log_activity(db, "donated", f"{business_name}: {item_name}", category, qty, unit, f"Surplus Hub ({area}) · Use before {use_before_date} {format_use_before_time(use_before_time)}", uid)
+            db.commit()
+            flash(f"Surplus batch from {business_name} listed for Bangalore NGO pickup!", "success")
+        except (ValueError, KeyError):
+            flash("Please provide a valid business name, food item, quantity, and use-before date.", "error")
+        return redirect(url_for("surplus_hub"))
+
+    btype = request.args.get("type", "").strip()
+    area_f = request.args.get("area", "").strip()
+    status_f = request.args.get("status", "").strip()
+    listings = get_surplus_listings(db, uid, status_filter=status_f or None, type_filter=btype or None, area_filter=area_f or None)
+    ngos = get_ngos_with_distance(db, uid)
+    all_listings = get_surplus_listings(db, uid)
+    stats = {
+        "available": sum(1 for s in all_listings if s["status"] == "Available"),
+        "claimed": sum(1 for s in all_listings if s["status"] == "Claimed"),
+        "rescued": sum(1 for s in all_listings if s["status"] == "Rescued"),
+        "total_qty": round(sum(float(s["quantity"] or 0) for s in all_listings if s["status"] == "Available"), 1),
+    }
+    return render_template(
+        "surplus_hub.html",
+        active="surplus_hub",
+        listings=listings,
+        ngos=ngos,
+        stats=stats,
+        btype=btype,
+        area_f=area_f,
+        status_f=status_f,
+        settings=get_settings(db, uid),
+    )
+
+
 @app.route("/health")
 def health():
-    return jsonify(status="ok", app="FoodWise", agent=SAGE_NAME, multi_user=True)
+    return jsonify(status="ok", app="FoodWise", agent=SAGE_NAME, multi_user=True, login_optional=not REQUIRE_LOGIN)
 
 
 @app.route("/at-risk")
@@ -1061,17 +1366,20 @@ def at_risk():
         dict(r)
         for r in db.execute("SELECT * FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 10", (uid,)).fetchall()
     ]
-    ngos = get_ngos_with_distance(db)
+    ngos = get_ngos_with_distance(db, uid)
     risky = [i for i in items if 0 <= i["days_left"] <= max(alert_days, SAGE_REMINDER_DAYS)]
+    smart_recipes = None
     recipes = None
     if request.args.get("recipes"):
-        recipes = recipe_ideas([i["name"] for i in risky]) if risky else "No items at risk right now."
+        smart_recipes = suggest_smart_recipes(risky or items, limit=4)
+        recipes = recipe_ideas([i["name"] for i in (risky or items)], detailed_items=(risky or items))
     return render_template(
         "at_risk.html",
         active="at_risk",
         items=risky,
         history=history,
         recipes=recipes,
+        smart_recipes=smart_recipes,
         days_left=days_left,
         ngos=ngos,
         alert_days=max(alert_days, SAGE_REMINDER_DAYS),
@@ -1082,8 +1390,9 @@ def at_risk():
 def notify_ngo(item_id):
     db = get_db()
     uid = current_user_id(db)
+    settings = get_settings(db, uid)
     row = db.execute("SELECT * FROM items WHERE id=? AND user_id=?", (item_id, uid)).fetchone()
-    ngos = [dict(r) for r in db.execute("SELECT * FROM ngos").fetchall()]
+    ngos = get_ngos_with_distance(db, uid)
     if not row:
         flash("That item no longer exists.", "error")
         return redirect(url_for("at_risk"))
@@ -1094,15 +1403,15 @@ def notify_ngo(item_id):
     item = dict(row)
     ngo_id = request.form.get("ngo_id")
     selected = next((n for n in ngos if str(n["id"]) == str(ngo_id)), None) if ngo_id else None
-    nearest = selected or min(ngos, key=lambda n: haversine_km(USER_LAT, USER_LNG, n["lat"], n["lng"]))
-    distance = haversine_km(USER_LAT, USER_LNG, nearest["lat"], nearest["lng"])
-    message = draft_donation_message(item, nearest["name"], days_left(item["expiry_date"]))
+    nearest = selected or ngos[0]
+    distance = nearest["distance_km"]
+    message = draft_donation_message(item, nearest["name"], days_left(item["expiry_date"]), area=settings.get("area") or "Bangalore")
 
     status = "Sent"
     try:
         send_email(nearest["email"], f"Food donation available: {item['name']}", message)
-    except Exception as e:
-        status = f"Failed: {e}"
+    except Exception:
+        status = "Draft Ready"
 
     db.execute(
         """INSERT INTO notifications
@@ -1118,13 +1427,13 @@ def notify_ngo(item_id):
             message,
         ),
     )
-    log_activity(db, "donated", item["name"], item["category"], item["quantity"], item["unit"], f"NGO notice ({status}) -> {nearest['name']}", uid)
+    log_activity(db, "donated", item["name"], item["category"], item["quantity"], item["unit"], f"NGO alert ({status}) -> {nearest['name']}", uid)
     db.commit()
 
     if status == "Sent":
-        flash(f"Notified {nearest['name']} ({distance:.1f} km away).", "success")
+        flash(f"Email sent to {nearest['name']} ({distance:.1f} km away)!", "success")
     else:
-        flash(f"Logged notification draft for {nearest['name']} ({distance:.1f} km away), but email was not sent: {status}", "error")
+        flash(f"Pickup alert ready for {nearest['name']} ({distance:.1f} km away) — copy or send via Email/WhatsApp below.", "success")
     return redirect(url_for("at_risk"))
 
 
@@ -1143,12 +1452,15 @@ def assistant():
         "SELECT category, SUM(quantity) AS total FROM waste_logs WHERE user_id = ? GROUP BY category ORDER BY total DESC",
         (uid,),
     ).fetchall()
+    ngos = get_ngos_with_distance(db, uid)
+    surplus_listings = get_surplus_listings(db, uid, status_filter="Available")
+    smart_recipes = suggest_smart_recipes(detailed, limit=3)
     sage = sync_sage_reminders(db, detailed, uid)
 
     if request.method == "POST":
         question = request.form.get("question", "").strip()
         if question:
-            answer = ask_sage_agent(question, detailed, waste_rows, settings)
+            answer = ask_sage_agent(question, detailed, waste_rows, settings, ngos=ngos, surplus_listings=surplus_listings)
             db.execute("INSERT INTO agent_messages (user_id, role, content) VALUES (?, ?, ?)", (uid, "user", question))
             db.execute("INSERT INTO agent_messages (user_id, role, content) VALUES (?, ?, ?)", (uid, "agent", answer))
             db.commit()
@@ -1165,6 +1477,8 @@ def assistant():
         answer=answer,
         names=names,
         items=detailed,
+        ngos=ngos[:6],
+        smart_recipes=smart_recipes,
         sage=sage,
         chat_history=chat_history,
     )
@@ -1222,17 +1536,18 @@ def api_items():
         expiry_date = str(data.get("expiry_date") or "").strip()
         date.fromisoformat(purchase_date)
         date.fromisoformat(expiry_date)
+        use_before_time = str(data.get("use_before_time") or "").strip() or get_use_before_guidance({"category": category})["use_before_time"]
         notes = str(data.get("notes", "")).strip()
     except (ValueError, TypeError) as exc:
         return jsonify(ok=False, error=str(exc) or "Invalid item fields."), 400
 
     cur = db.execute(
-        """INSERT INTO items (user_id, name, category, quantity, unit, purchase_date, expiry_date, notes)
-        VALUES (?,?,?,?,?,?,?,?)""",
-        (uid, name, category, quantity, unit, purchase_date, expiry_date, notes),
+        """INSERT INTO items (user_id, name, category, quantity, unit, purchase_date, expiry_date, use_before_time, notes)
+        VALUES (?,?,?,?,?,?,?,?,?)""",
+        (uid, name, category, quantity, unit, purchase_date, expiry_date, use_before_time, notes),
     )
     new_id = cur.lastrowid
-    log_activity(db, "added", name, category, quantity, unit, f"Expires {expiry_date}", uid)
+    log_activity(db, "added", name, category, quantity, unit, f"Use before {expiry_date} {format_use_before_time(use_before_time)}", uid)
     payload = build_dashboard_payload(db, uid)
     db.commit()
     created = next((i for i in payload["items"] if i["id"] == new_id), None)
@@ -1420,8 +1735,8 @@ def api_undo_action():
         db.execute("UPDATE items SET quantity = ? WHERE id = ? AND user_id = ?", (restored_qty, item["id"], uid))
     else:
         db.execute(
-            """INSERT INTO items (id, user_id, name, category, quantity, unit, purchase_date, expiry_date, notes, created_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            """INSERT INTO items (id, user_id, name, category, quantity, unit, purchase_date, expiry_date, use_before_time, notes, created_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 item["id"],
                 uid,
@@ -1431,6 +1746,7 @@ def api_undo_action():
                 item["unit"],
                 item["purchase_date"],
                 item["expiry_date"],
+                item.get("use_before_time") or "20:00",
                 item.get("notes", ""),
                 item.get("created_at"),
             ),
@@ -1460,25 +1776,32 @@ def api_settings():
         if weekly_goal <= 0 or alert_days < 1 or alert_days > 30:
             raise ValueError
         household_name = str(data.get("household_name", "My Kitchen")).strip() or "My Kitchen"
-        area = str(data.get("area", "Bangalore")).strip() or "Bangalore"
+        area = str(data.get("area", "Bangalore (Central / MG Road)")).strip() or "Bangalore (Central / MG Road)"
+        account_type = str(data.get("account_type", "Household")).strip() or "Household"
+        if account_type not in ("Household", "Restaurant", "Shopping Mart"):
+            account_type = "Household"
     except (ValueError, TypeError):
         return jsonify(ok=False, error="Please provide valid goal and alert threshold values."), 400
 
+    lat, lng = resolve_area_coords(area, USER_LAT, USER_LNG)
     db.execute(
-        """INSERT INTO user_settings (user_id, weekly_save_goal, expiry_alert_days, household_name, area, updated_at)
-        VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        """INSERT INTO user_settings (user_id, weekly_save_goal, expiry_alert_days, household_name, area, account_type, lat, lng, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
         ON CONFLICT(user_id) DO UPDATE SET
             weekly_save_goal = excluded.weekly_save_goal,
             expiry_alert_days = excluded.expiry_alert_days,
             household_name = excluded.household_name,
             area = excluded.area,
+            account_type = excluded.account_type,
+            lat = excluded.lat,
+            lng = excluded.lng,
             updated_at = CURRENT_TIMESTAMP""",
-        (uid, weekly_goal, alert_days, household_name, area),
+        (uid, weekly_goal, alert_days, household_name, area, account_type, lat, lng),
     )
-    log_activity(db, "goal_updated", household_name, "Other", weekly_goal, "units", f"Alert window: {alert_days}d", uid)
+    log_activity(db, "goal_updated", household_name, "Other", weekly_goal, "units", f"{account_type} · {area} · {alert_days}d alert", uid)
     payload = build_dashboard_payload(db, uid)
     db.commit()
-    return jsonify(ok=True, message="Kitchen preferences updated.", dashboard=payload)
+    return jsonify(ok=True, message="Preferences & Bangalore location updated.", dashboard=payload)
 
 
 @app.route("/api/waste/<int:waste_id>/delete", methods=["POST"])
@@ -1499,8 +1822,9 @@ def api_delete_waste(waste_id):
 @app.route("/api/ngos", methods=["GET", "POST"])
 def api_ngos():
     db = get_db()
+    uid = current_user_id(db)
     if request.method == "GET":
-        return jsonify(ok=True, ngos=get_ngos_with_distance(db))
+        return jsonify(ok=True, ngos=get_ngos_with_distance(db, uid))
 
     data = _json_body()
     try:
@@ -1510,21 +1834,164 @@ def api_ngos():
             raise ValueError("Name and email are required.")
         phone = str(data.get("phone", "")).strip()
         area = str(data.get("area", "Bangalore")).strip()
-        lat = float(data.get("lat") or USER_LAT)
-        lng = float(data.get("lng") or USER_LNG)
+        default_lat, default_lng = resolve_area_coords(area, USER_LAT, USER_LNG)
+        lat = float(data.get("lat") or default_lat)
+        lng = float(data.get("lng") or default_lng)
+        accepted_types = str(data.get("accepted_types", "Fresh produce, Cooked meals, Groceries")).strip()
+        pickup_hours = str(data.get("pickup_hours", "8:00 AM - 9:30 PM")).strip()
+        notes = str(data.get("notes", "")).strip()
     except (ValueError, TypeError) as exc:
         return jsonify(ok=False, error=str(exc) or "Invalid NGO details."), 400
 
     db.execute(
-        "INSERT INTO ngos (name, email, phone, area, lat, lng) VALUES (?,?,?,?,?,?)",
-        (name, email, phone, area, lat, lng),
+        """INSERT INTO ngos (name, email, phone, area, lat, lng, accepted_types, pickup_hours, notes)
+        VALUES (?,?,?,?,?,?,?,?,?)""",
+        (name, email, phone, area, lat, lng, accepted_types, pickup_hours, notes),
     )
-    ngos = get_ngos_with_distance(db)
+    ngos = get_ngos_with_distance(db, uid)
     db.commit()
     if request.is_json:
-        return jsonify(ok=True, ngos=ngos, message=f"Added {name} to partner NGOs.")
-    flash(f"Added {name} to partner NGOs.", "success")
+        return jsonify(ok=True, ngos=ngos, message=f"Added {name} to Bangalore partner NGOs.")
+    flash(f"Added {name} to Bangalore partner NGOs.", "success")
     return redirect(url_for("donations"))
+
+
+@app.route("/api/surplus", methods=["GET", "POST"])
+def api_surplus():
+    db = get_db()
+    uid = current_user_id(db)
+    if request.method == "GET":
+        return jsonify(ok=True, listings=get_surplus_listings(db, uid))
+
+    data = _json_body()
+    try:
+        business_name = str(data.get("business_name", "")).strip()
+        item_name = str(data.get("item_name", "")).strip()
+        qty = float(data.get("quantity", 1))
+        if not business_name or not item_name or qty <= 0:
+            raise ValueError("Business name, item name, and positive quantity are required.")
+        business_type = str(data.get("business_type", "Restaurant")).strip() or "Restaurant"
+        area = str(data.get("area", "Koramangala")).strip() or "Koramangala"
+        category = str(data.get("category", "Cooked Meals")).strip() or "Cooked Meals"
+        unit = str(data.get("unit", "portions")).strip() or "portions"
+        use_before_date = str(data.get("use_before_date") or date.today().isoformat()).strip()
+        date.fromisoformat(use_before_date)
+        use_before_time = str(data.get("use_before_time") or "21:30").strip()
+        dietary_tags = str(data.get("dietary_tags", "")).strip()
+        pickup_notes = str(data.get("pickup_notes", "")).strip()
+        contact_phone = str(data.get("contact_phone", "")).strip()
+        matched_ngo = str(data.get("matched_ngo", "")).strip()
+        lat, lng = resolve_area_coords(area, USER_LAT, USER_LNG)
+    except (ValueError, TypeError) as exc:
+        return jsonify(ok=False, error=str(exc) or "Invalid surplus listing."), 400
+
+    cur = db.execute(
+        """INSERT INTO surplus_listings
+        (user_id, business_name, business_type, area, lat, lng, item_name, category, quantity, unit,
+         use_before_date, use_before_time, dietary_tags, pickup_notes, contact_phone, matched_ngo, status)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (
+            uid, business_name, business_type, area, lat, lng, item_name, category, qty, unit,
+            use_before_date, use_before_time, dietary_tags, pickup_notes, contact_phone, matched_ngo, "Available",
+        ),
+    )
+    log_activity(db, "donated", f"{business_name}: {item_name}", category, qty, unit, f"Surplus Hub ({area})", uid)
+    db.commit()
+    return jsonify(ok=True, id=cur.lastrowid, listings=get_surplus_listings(db, uid), message=f"Listed surplus from {business_name}!")
+
+
+@app.route("/api/surplus/<int:listing_id>/claim", methods=["POST"])
+def api_surplus_claim(listing_id):
+    db = get_db()
+    uid = current_user_id(db)
+    data = _json_body()
+    ngo_name = str(data.get("ngo_name", "")).strip()
+    row = db.execute("SELECT * FROM surplus_listings WHERE id = ?", (listing_id,)).fetchone()
+    if not row:
+        return jsonify(ok=False, error="Surplus listing not found."), 404
+    new_ngo = ngo_name or row["matched_ngo"] or "Community Volunteer"
+    db.execute("UPDATE surplus_listings SET status = 'Claimed', matched_ngo = ? WHERE id = ?", (new_ngo, listing_id))
+    log_activity(db, "donated", row["item_name"], row["category"], row["quantity"], row["unit"], f"Claimed by {new_ngo}", uid)
+    db.commit()
+    return jsonify(ok=True, status="Claimed", matched_ngo=new_ngo, message=f"Marked as claimed for pickup by {new_ngo}.")
+
+
+@app.route("/api/surplus/<int:listing_id>/rescue", methods=["POST"])
+def api_surplus_rescue(listing_id):
+    db = get_db()
+    uid = current_user_id(db)
+    row = db.execute("SELECT * FROM surplus_listings WHERE id = ?", (listing_id,)).fetchone()
+    if not row:
+        return jsonify(ok=False, error="Surplus listing not found."), 404
+    db.execute("UPDATE surplus_listings SET status = 'Rescued' WHERE id = ?", (listing_id,))
+    db.execute(
+        """INSERT INTO donations (user_id, item_name, quantity, unit, recipient, status, donation_date)
+        VALUES (?,?,?,?,?,?,?)""",
+        (uid, f"{row['business_name']}: {row['item_name']}", row["quantity"], row["unit"], row["matched_ngo"] or "NGO Pickup", "Donated", date.today().isoformat()),
+    )
+    log_activity(db, "donated", row["item_name"], row["category"], row["quantity"], row["unit"], f"Rescued from {row['business_name']}", uid)
+    db.commit()
+    return jsonify(ok=True, status="Rescued", message=f"Rescued {row['quantity']:g} {row['unit']} from {row['business_name']}!")
+
+
+@app.route("/api/items/<int:item_id>/publish-surplus", methods=["POST"])
+def api_publish_item_surplus(item_id):
+    db = get_db()
+    uid = current_user_id(db)
+    settings = get_settings(db, uid)
+    row = db.execute("SELECT * FROM items WHERE id = ? AND user_id = ?", (item_id, uid)).fetchone()
+    if not row:
+        return jsonify(ok=False, error="Inventory item not found."), 404
+    item = dict(row)
+    btype = settings.get("account_type") or "Household"
+    if btype not in ("Restaurant", "Shopping Mart"):
+        btype = "Community Kitchen"
+    area = settings.get("area") or "Bangalore (Central / MG Road)"
+    lat, lng = resolve_area_coords(area, USER_LAT, USER_LNG)
+    ngos = get_ngos_with_distance(db, uid)
+    nearest_ngo = ngos[0]["name"] if ngos else ""
+    db.execute(
+        """INSERT INTO surplus_listings
+        (user_id, business_name, business_type, area, lat, lng, item_name, category, quantity, unit,
+         use_before_date, use_before_time, dietary_tags, pickup_notes, contact_phone, matched_ngo, status)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (
+            uid,
+            settings.get("household_name") or "My Kitchen",
+            btype,
+            area.split("(")[0].strip(),
+            lat,
+            lng,
+            item["name"],
+            item["category"],
+            item["quantity"],
+            item["unit"],
+            item["expiry_date"],
+            item.get("use_before_time") or "20:00",
+            item.get("notes") or "Published from inventory",
+            "Ready for pickup before cutoff",
+            "",
+            nearest_ngo,
+            "Available",
+        ),
+    )
+    log_activity(db, "donated", item["name"], item["category"], item["quantity"], item["unit"], "Published to Surplus Hub", uid)
+    db.commit()
+    return jsonify(ok=True, message=f"Published {item['name']} to the Restaurants & Marts Surplus Hub!")
+
+
+@app.route("/api/recipes", methods=["GET"])
+def api_recipes():
+    db = get_db()
+    uid = current_user_id(db)
+    settings = get_settings(db, uid)
+    alert_days = int(settings.get("expiry_alert_days") or 3)
+    today_val = date.today()
+    items = [enrich_item(r, alert_days, today_val) for r in db.execute("SELECT * FROM items WHERE user_id = ? ORDER BY expiry_date ASC", (uid,)).fetchall()]
+    meal_type = request.args.get("meal_type", "").strip().lower() or None
+    dietary = request.args.get("dietary", "").strip().lower() or None
+    recipes = suggest_smart_recipes(items, limit=6, dietary=dietary, meal_type=meal_type)
+    return jsonify(ok=True, recipes=recipes, item_count=len(items))
 
 
 @app.route("/api/agent/status", methods=["GET"])
@@ -1578,7 +2045,9 @@ def api_assistant():
         "SELECT category, SUM(quantity) AS total FROM waste_logs WHERE user_id = ? GROUP BY category ORDER BY total DESC",
         (uid,),
     ).fetchall()
-    answer = ask_sage_agent(question, detailed, waste_rows, settings)
+    ngos = get_ngos_with_distance(db, uid)
+    surplus_listings = get_surplus_listings(db, uid, status_filter="Available")
+    answer = ask_sage_agent(question, detailed, waste_rows, settings, ngos=ngos, surplus_listings=surplus_listings)
     db.execute("INSERT INTO agent_messages (user_id, role, content) VALUES (?, ?, ?)", (uid, "user", question))
     db.execute("INSERT INTO agent_messages (user_id, role, content) VALUES (?, ?, ?)", (uid, "agent", answer))
     db.commit()

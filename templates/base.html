@@ -8,6 +8,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <script>
+    (function(){
+      try {
+        if (localStorage.getItem('fw_theme') === 'dark') {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      } catch(e){}
+    })();
+  </script>
 </head>
 <body>
 <div class="app-shell">
@@ -18,27 +27,91 @@
       <a class="{{ 'active' if active == 'dashboard' else '' }}" href="{{ url_for('dashboard') }}"><span>◫</span> Overview</a>
       <a class="{{ 'active' if active == 'inventory' else '' }}" href="{{ url_for('inventory') }}"><span>▤</span> Inventory</a>
       <a class="{{ 'active' if active == 'expiry' else '' }}" href="{{ url_for('expiry') }}"><span>◷</span> Expiry tracker</a>
+      <a class="{{ 'active' if active == 'surplus_hub' else '' }}" href="{{ url_for('surplus_hub') }}"><span>🏪</span> Restaurants &amp; Marts</a>
+      <a class="{{ 'active' if active == 'donations' else '' }}" href="{{ url_for('donations') }}"><span>♡</span> Donations &amp; NGOs</a>
+      <a class="{{ 'active' if active == 'at_risk' else '' }}" href="{{ url_for('at_risk') }}"><span>⚡</span> At-Risk Rescue</a>
       <a class="{{ 'active' if active == 'analytics' else '' }}" href="{{ url_for('analytics') }}"><span>▥</span> Waste analytics</a>
-      <a class="{{ 'active' if active == 'donations' else '' }}" href="{{ url_for('donations') }}"><span>♡</span> Donations</a>
+      <a class="{{ 'active' if active == 'assistant' else '' }}" href="{{ url_for('assistant') }}"><span>✦</span> Sage AI Guide</a>
     </nav>
+
     <div class="sidebar-bottom">
-      <div class="side-tip"><div class="tip-icon">✦</div><strong>Small steps, big impact.</strong><p>Plan your meals and check expiry dates regularly to reduce food waste.</p></div>
-      <div class="profile"><div class="avatar">FW</div><div><strong>FoodWise User</strong><small>Personal workspace</small></div></div>
+      <div class="side-tip">
+        <div class="tip-icon">✦</div>
+        <strong>Zero-waste Bangalore</strong>
+        <p>Track use-before times, cook smart recipes, or match surplus to 16+ NGOs.</p>
+      </div>
+
+      <!-- Bottom-left Account Dock (Optional Login & Account Creation) -->
+      <div class="account-dock">
+        <div class="profile-row">
+          <div class="avatar">{{ (active_user.display_name[:2] if active_user and active_user.display_name else 'FW')|upper }}</div>
+          <div class="profile-meta">
+            {% if is_logged_in and active_user %}
+              <strong>{{ active_user.display_name }}</strong>
+              <small>{{ active_user.account_type or 'Household' }} · @{{ active_user.username }}</small>
+            {% else %}
+              <strong>Guest Kitchen</strong>
+              <small>No login needed · Optional sync</small>
+            {% endif %}
+          </div>
+        </div>
+        <div class="account-dock-actions">
+          {% if is_logged_in %}
+            <a class="dock-btn" href="{{ url_for('login') }}">Switch</a>
+            <a class="dock-btn danger" href="{{ url_for('logout') }}">Sign out</a>
+          {% else %}
+            <a class="dock-btn primary" href="{{ url_for('login') }}">Sign in</a>
+            <a class="dock-btn" href="{{ url_for('register') }}">Create account</a>
+          {% endif %}
+        </div>
+      </div>
     </div>
   </aside>
+
   <main class="main">
     <header class="topbar">
       <button class="mobile-menu" onclick="document.getElementById('sidebar').classList.toggle('open')">☰</button>
       <div class="breadcrumb">Workspace <span>/</span> {% block crumb %}Overview{% endblock %}</div>
-      <div class="top-actions"><span class="today-pill">● &nbsp; {{ today }}</span><div class="top-avatar">FW</div></div>
+      <div class="top-actions">
+        <button type="button" class="cmd-trigger" onclick="openCmdPalette()" title="Quick command palette (Ctrl+K)">
+          <span>⌘K</span> Quick jump
+        </button>
+        <button type="button" class="theme-toggle" id="themeToggleBtn" onclick="toggleTheme()" title="Toggle dark/light mode">🌙</button>
+        {% if active_settings %}
+          <span class="area-pill" title="Your Bangalore location for NGO distance matching">📍 {{ active_settings.area.split('(')[0].strip() }}</span>
+        {% endif %}
+        <span class="today-pill">● &nbsp; {{ today }}</span>
+      </div>
     </header>
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% if messages %}<div class="flash-wrap">{% for category, message in messages %}<div class="flash {{ category }}">{{ message }}<button onclick="this.parentElement.remove()">×</button></div>{% endfor %}</div>{% endif %}
     {% endwith %}
     <section class="page-content">{% block content %}{% endblock %}</section>
-    <footer class="footer">FoodWise <span>•</span> Make every item count.</footer>
+    <footer class="footer">FoodWise <span>•</span> Smart Kitchen, Restaurant &amp; Mart Rescue Network (Bangalore)</footer>
   </main>
 </div>
+
+<!-- Command Palette Modal (Ctrl+K) -->
+<div class="modal-backdrop" id="cmdPaletteModal">
+  <div class="modal modal-sm cmd-modal">
+    <div class="modal-head" style="margin-bottom:10px;">
+      <div><h2>Quick Jump &amp; Actions</h2><p>Navigate or ask Sage in one keystroke (Esc to close).</p></div>
+      <button type="button" class="close-btn" onclick="closeModal('cmdPaletteModal')">×</button>
+    </div>
+    <input id="cmdSearchInput" placeholder="Type a command, page, or ask Sage..." oninput="filterCmdPalette()" style="width:100%;margin-bottom:10px;">
+    <div class="cmd-list" id="cmdList">
+      <a class="cmd-item" href="{{ url_for('dashboard') }}"><span>◫</span><div><strong>Overview Dashboard</strong><small>Metrics, priority queue &amp; 7-day pulse</small></div></a>
+      <a class="cmd-item" href="{{ url_for('surplus_hub') }}"><span>🏪</span><div><strong>Restaurants &amp; Shopping Marts Hub</strong><small>List or claim commercial wasting food</small></div></a>
+      <a class="cmd-item" href="{{ url_for('donations') }}"><span>♡</span><div><strong>Bangalore NGO Directory &amp; Donations</strong><small>16+ NGOs sorted by distance from your area</small></div></a>
+      <a class="cmd-item" href="{{ url_for('at_risk', recipes=1) }}"><span>🍳</span><div><strong>Rescue Recipes &amp; NGO Alerts</strong><small>Cook expiring items or send pickup alerts</small></div></a>
+      <a class="cmd-item" href="{{ url_for('inventory') }}"><span>▤</span><div><strong>Inventory &amp; Use-Before Deadlines</strong><small>Manage stock, quantities &amp; safety times</small></div></a>
+      <a class="cmd-item" href="{{ url_for('assistant') }}"><span>✦</span><div><strong>Ask Sage AI Kitchen Guide</strong><small>Smart recipes, use-before times &amp; NGOs</small></div></a>
+      <button type="button" class="cmd-item" onclick="closeModal('cmdPaletteModal'); toggleSageDrawer(true); switchSageTab('guide');"><span>💬</span><div><strong>Open Sage Quick Drawer</strong><small>Chat right here without leaving this page</small></div></button>
+      <button type="button" class="cmd-item" onclick="closeModal('cmdPaletteModal'); toggleTheme();"><span>🌓</span><div><strong>Toggle Dark / Light Theme</strong><small>Switch visual appearance</small></div></button>
+    </div>
+  </div>
+</div>
+
 <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 {% block scripts %}{% endblock %}
 </body>

@@ -4,17 +4,40 @@
 {% block content %}
 <div class="page-heading">
   <div>
-    <div class="eyebrow">RESCUE BEFORE EXPIRY</div>
+    <div class="eyebrow">RESCUE BEFORE USE-BEFORE CUTOFF</div>
     <h1>At-risk food &amp; NGO alerts</h1>
-    <p>Items expiring within {{ alert_days }} days — cook a quick rescue meal or notify a nearby NGO.</p>
+    <p>Items due within {{ alert_days }} days — cook a smart rescue meal or send a pickup alert to a nearby Bangalore NGO.</p>
   </div>
   <div class="heading-actions">
-    <a class="btn secondary" href="{{ url_for('at_risk', recipes=1) }}">🍳 Generate rescue recipes</a>
+    <a class="btn secondary" href="{{ url_for('at_risk', recipes=1) }}">🍳 Generate smart recipes</a>
     <a class="btn primary" href="{{ url_for('dashboard') }}">← Back to overview</a>
   </div>
 </div>
 
-{% if recipes %}
+{% if smart_recipes %}
+  <div class="panel" style="margin-bottom:18px;">
+    <div class="panel-heading">
+      <div><h2>Smart rescue recipes from your available food</h2><p>Prioritized by earliest use-before deadline.</p></div>
+      <span class="status success">{{ smart_recipes|length }} recipes ready</span>
+    </div>
+    <div class="recipe-cards-grid">
+      {% for rec in smart_recipes %}
+        <article class="recipe-mini-card">
+          <div class="recipe-mini-top">
+            <span class="btype-pill">{{ rec.prep_mins }} mins · {{ rec.meal_type|title }}</span>
+            <span class="status success">{{ rec.dietary|upper }}</span>
+          </div>
+          <h3>{{ rec.title }}</h3>
+          <small class="muted"><strong>Uses:</strong> {{ rec.matched_summary }}</small>
+          <small class="muted"><strong>Pantry:</strong> {{ rec.pantry_needed }}</small>
+          <ol class="recipe-mini-steps">
+            {% for st in rec.steps %}<li>{{ st }}</li>{% endfor %}
+          </ol>
+        </article>
+      {% endfor %}
+    </div>
+  </div>
+{% elif recipes %}
   <div class="panel" style="margin-bottom:18px;">
     <div class="panel-heading">
       <div><h2>Quick rescue recipe ideas</h2><p>Tailored to your items expiring soon.</p></div>
@@ -32,23 +55,24 @@
     {% if items %}
       <div class="item-list">
         {% for item in items %}
-          <div class="food-row">
+          <div class="food-row" data-item-id="{{ item.id }}">
             <div class="food-thumb">{{ item.icon }}</div>
             <div class="food-info">
               <strong>{{ item.name }}</strong>
-              <small>{{ item.quantity|round(2) }} {{ item.unit }} · {{ item.category }} · Expires {{ item.expiry_date }}</small>
+              <small>{{ item.quantity|round(2) }} {{ item.unit }} · {{ item.category }} · Use before {{ item.expiry_date }} ({{ item.use_before_display }})</small>
+              <small class="muted">{{ item.use_before_countdown }}</small>
             </div>
             <div class="row-controls">
               <span class="status {{ item.status_class }}">{{ item.urgency_label }}</span>
               <form method="post" action="{{ url_for('notify_ngo', item_id=item.id) }}" style="display:inline-flex;gap:6px;align-items:center;">
                 {% if ngos %}
-                  <select name="ngo_id" style="padding:6px 8px;font-size:11.5px;">
+                  <select name="ngo_id" style="padding:6px 8px;font-size:11.5px;max-width:190px;">
                     {% for ngo in ngos %}
                       <option value="{{ ngo.id }}">{{ ngo.name }} ({{ ngo.distance_km }} km)</option>
                     {% endfor %}
                   </select>
                 {% endif %}
-                <button class="btn tiny primary">Notify NGO</button>
+                <button class="btn tiny primary">Prepare / Notify NGO</button>
               </form>
               <button type="button" class="action-chip chip-use" onclick="consumeItem({{ item.id }})">✓ Used</button>
             </div>
@@ -62,23 +86,30 @@
 
   <section class="panel">
     <div class="panel-heading">
-      <div><h2>NGO notification log</h2><p>Recent alerts drafted or sent to partners.</p></div>
+      <div><h2>NGO pickup alert log</h2><p>Copy, send via your email app, or share directly on WhatsApp.</p></div>
     </div>
     {% if history %}
       <div class="activity-feed">
         {% for h in history %}
-          <div class="activity-row">
-            <div class="activity-dot {{ 'donated' if h.status == 'Sent' else 'wasted' }}">♡</div>
-            <div class="activity-text">
+          <div class="sage-rem-card">
+            <div class="sage-rem-top">
               <strong>{{ h.item_name }} → {{ h.ngo_name }}</strong>
-              <small>{{ h.status }} · {{ h.ngo_email }}</small>
+              <span class="status {{ 'success' if h.status == 'Sent' else 'info' }}">{{ h.status }}</span>
             </div>
-            <span class="activity-time">{{ h.sent_at }}</span>
+            <small class="muted">{{ h.ngo_email }} · {{ h.sent_at }}</small>
+            {% if h.message %}
+              <p>{{ h.message }}</p>
+              <div class="row-actions">
+                <button type="button" class="action-chip" data-msg="{{ h.message|e }}" onclick="navigator.clipboard?.writeText(this.dataset.msg); showToast('Pickup alert copied!')">📋 Copy</button>
+                <a class="action-chip" href="mailto:{{ h.ngo_email }}?subject={{ ('Food donation available: ' ~ h.item_name)|urlencode }}&body={{ h.message|urlencode }}">✉ Email</a>
+                <a class="action-chip" target="_blank" rel="noopener" href="https://wa.me/?text={{ h.message|urlencode }}">💬 WhatsApp</a>
+              </div>
+            {% endif %}
           </div>
         {% endfor %}
       </div>
     {% else %}
-      <div class="empty-small">No NGO notifications logged yet.</div>
+      <div class="empty-small">No NGO pickup alerts generated yet. Pick an NGO on the left and click "Prepare / Notify NGO".</div>
     {% endif %}
   </section>
 </div>

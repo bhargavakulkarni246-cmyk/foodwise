@@ -32,6 +32,8 @@ function editItem(item) {
   document.getElementById('e-unit').value = item.unit;
   document.getElementById('e-purchase').value = item.purchase_date;
   document.getElementById('e-expiry').value = item.expiry_date;
+  const timeEl = document.getElementById('e-time');
+  if (timeEl) timeEl.value = (item.use_before_time || '20:00').slice(0, 5);
   document.getElementById('e-notes').value = item.notes || '';
   openModal('editModal');
 }
@@ -43,12 +45,54 @@ document.addEventListener('click', (event) => {
 });
 
 document.addEventListener('keydown', (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault();
+    openCmdPalette();
+    return;
+  }
   if (event.key === 'Escape') {
     document.querySelectorAll('.modal-backdrop.show').forEach((m) => m.classList.remove('show'));
     const drawer = document.getElementById('sageDrawer');
     if (drawer) drawer.classList.remove('open');
   }
 });
+
+function toggleTheme() {
+  const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+  const next = isDark ? 'light' : 'dark';
+  if (next === 'dark') {
+    document.documentElement.setAttribute('data-theme', 'dark');
+  } else {
+    document.documentElement.removeAttribute('data-theme');
+  }
+  try { localStorage.setItem('fw_theme', next); } catch {}
+  const btn = document.getElementById('themeToggleBtn');
+  if (btn) btn.textContent = next === 'dark' ? '☀️' : '🌙';
+}
+
+function initThemeIcon() {
+  const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+  const btn = document.getElementById('themeToggleBtn');
+  if (btn) btn.textContent = isDark ? '☀️' : '🌙';
+}
+
+function openCmdPalette() {
+  openModal('cmdPaletteModal');
+  const inp = document.getElementById('cmdSearchInput');
+  if (inp) {
+    inp.value = '';
+    filterCmdPalette();
+    setTimeout(() => inp.focus(), 40);
+  }
+}
+
+function filterCmdPalette() {
+  const q = (document.getElementById('cmdSearchInput')?.value || '').trim().toLowerCase();
+  document.querySelectorAll('#cmdList .cmd-item').forEach((el) => {
+    const txt = (el.textContent || '').toLowerCase();
+    el.style.display = !q || txt.includes(q) ? 'flex' : 'none';
+  });
+}
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -152,7 +196,12 @@ async function undoAction(undoToken) {
 /* Shared Item Lifecycle Actions */
 async function stepItemQuantity(itemId, delta) {
   try {
-    const res = await apiPost(`/api/items/${itemId}/quantity`, { delta }, 'PATCH');
+    const mapped = window.__FW_ITEM_MAP__.get(Number(itemId));
+    let actualDelta = Number(delta);
+    if (mapped && (mapped.unit === 'g' || mapped.unit === 'ml') && Number(mapped.quantity) >= 50) {
+      actualDelta = delta * 50;
+    }
+    const res = await apiPost(`/api/items/${itemId}/quantity`, { delta: actualDelta }, 'PATCH');
     if (res.min_reached) {
       showToast(res.message || 'Minimum quantity reached.');
       return;
@@ -164,9 +213,17 @@ async function stepItemQuantity(itemId, delta) {
       if (span) span.textContent = formatQty(res.quantity);
       const row = document.querySelector(`[data-item-id="${itemId}"]`);
       if (row) row.dataset.qty = res.quantity;
-      const mapped = window.__FW_ITEM_MAP__.get(Number(itemId));
       if (mapped) mapped.quantity = res.quantity;
     }
+  } catch (err) {
+    showToast(err.message, { isError: true });
+  }
+}
+
+async function publishToSurplusHub(itemId) {
+  try {
+    const res = await apiPost(`/api/items/${itemId}/publish-surplus`, {});
+    showToast(res.message || 'Published to Restaurants & Marts Surplus Hub!');
   } catch (err) {
     showToast(err.message, { isError: true });
   }
@@ -242,13 +299,14 @@ function openWasteModal(itemOrId) {
 
 /* Dashboard Renderer */
 function renderFoodRow(item) {
+  const ubText = item.use_before_display ? ` · ${escapeHtml(item.use_before_display)}` : '';
   const noteText = item.notes ? ` · ${escapeHtml(item.notes)}` : '';
   return `
     <div class="food-row" data-item-id="${item.id}">
       <div class="food-thumb">${escapeHtml(item.icon || '🧺')}</div>
       <div class="food-info">
         <strong>${escapeHtml(item.name)}</strong>
-        <small>${escapeHtml(item.category)} · Expires ${escapeHtml(item.expiry_date)}${noteText}</small>
+        <small>${escapeHtml(item.category)} · Use before ${escapeHtml(item.expiry_date)}${ubText}${noteText}</small>
       </div>
       <div class="row-controls">
         <div class="qty-stepper" title="Adjust quantity">
@@ -351,6 +409,8 @@ function renderDashboard(data) {
   setText('heroRescueChip', `${data.rescue_rate}%`);
   setText('heroAlertChip', (data.sage?.reminders || []).length);
   setText('heroGoalChip', `${data.goal_pct}%`);
+  if (data.est_rupees_saved !== undefined) setText('heroMoneyChip', `₹${data.est_rupees_saved}`);
+  if (data.est_co2_saved !== undefined) setText('heroCo2Chip', `${data.est_co2_saved} kg`);
 
   const pulse = document.getElementById('urgencyPulse');
   if (pulse) {
@@ -361,7 +421,8 @@ function renderDashboard(data) {
     }`;
   }
 
-  setText('householdSub', `${data.settings.household_name} · ${data.settings.area}`);
+  const shortArea = (data.settings.area || 'Bangalore').split('(')[0].trim();
+  setText('householdSub', `${data.settings.account_type || 'Household'} · ${data.settings.household_name} · ${shortArea}`);
   setText('tab-count-soon', soon.length);
   setText('tab-count-expired', expired.length);
   setText('tab-count-fresh', fresh.length);
@@ -661,10 +722,10 @@ function ensureSageWidget() {
     <div class="sage-drawer-body" id="sageRemindersPane"></div>
     <div class="sage-drawer-body" id="sageGuidePane" style="display:none;">
       <div class="prompt-chips">
-        <button type="button" class="preset-chip" onclick="askSageInDrawer('What expires in the next 5 days?')">5-day watchlist</button>
-        <button type="button" class="preset-chip" onclick="askSageInDrawer('What can I cook tonight?')">Rescue recipes</button>
-        <button type="button" class="preset-chip" onclick="askSageInDrawer('Guide me on using FoodWise')">App guide</button>
-        <button type="button" class="preset-chip" onclick="askSageInDrawer('How do I improve my rescue rate?')">Rescue tips</button>
+        <button type="button" class="preset-chip" onclick="askSageInDrawer('What recipes can I cook with my available foods?')">🍳 Recipes</button>
+        <button type="button" class="preset-chip" onclick="askSageInDrawer('Before what time should I use my items?')">⏰ Use-before</button>
+        <button type="button" class="preset-chip" onclick="askSageInDrawer('Which NGOs are nearest to me in Bangalore?')">♡ Nearby NGOs</button>
+        <button type="button" class="preset-chip" onclick="askSageInDrawer('Show active restaurant and shopping mart surplus')">🏪 Mart surplus</button>
       </div>
       <div class="chat-messages" id="sageDrawerMessages" style="min-height:190px;max-height:280px;"></div>
     </div>
@@ -854,6 +915,7 @@ async function enableBrowserExpiryAlerts() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  initThemeIcon();
   bindSharedActionModals();
   ensureSageWidget();
   if (document.getElementById('dashboardRoot')) {

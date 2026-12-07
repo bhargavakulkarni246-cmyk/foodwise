@@ -1,12 +1,12 @@
 {% extends "base.html" %}
-{% block title %}Donations{% endblock %}
-{% block crumb %}Donations{% endblock %}
+{% block title %}Donations &amp; Bangalore NGOs{% endblock %}
+{% block crumb %}Donations &amp; NGOs{% endblock %}
 {% block content %}
 <div class="page-heading">
   <div>
-    <div class="eyebrow">SHARE WHAT YOU CAN</div>
-    <h1>Food donations</h1>
-    <p>List surplus food, match with nearby NGOs, and track completed pickups.</p>
+    <div class="eyebrow">SHARE WHAT YOU CAN · {{ ngos|length }} BANGALORE PARTNERS</div>
+    <h1>Food donations &amp; Bangalore NGOs</h1>
+    <p>Sorted by distance from your selected Bangalore area. Coordinate pickups with NGOs, shelters, and community fridges.</p>
   </div>
   <div class="heading-actions">
     <button type="button" class="btn secondary" onclick="openModal('ngoModal')">＋ Add NGO partner</button>
@@ -16,23 +16,51 @@
 
 <div class="panel donation-intro">
   <div class="donation-icon">♡</div>
-  <div>
-    <h2>Good food deserves to be used.</h2>
-    <p>Coordinate pickups with local Bangalore partners or community fridges. You can also move items directly from your Dashboard or Inventory using the ♡ button.</p>
+  <div style="flex:1;">
+    <h2>Good food deserves to be shared across Bangalore &amp; surroundings.</h2>
+    <p>Partners cover Koramangala, Indiranagar, Whitefield, HSR Layout, Jayanagar, Malleswaram, Electronic City, Yelahanka, Bellandur, Sarjapur, Rajajinagar, Banashankari, Kengeri, and Devanahalli.</p>
   </div>
+  <a class="btn tiny secondary" href="{{ url_for('surplus_hub') }}">🏪 Restaurants &amp; Marts Hub ↗</a>
+</div>
+
+<div class="toolbar">
+  <div class="search-form">
+    <input id="ngoSearchInput" type="search" placeholder="Search NGO by name, area, or food type..." oninput="filterNgoCards()">
+    <form method="get" style="display:inline-flex;gap:8px;">
+      <select name="area" onchange="this.form.submit()">
+        <option value="">All Bangalore areas</option>
+        {% for a in bangalore_areas %}
+          {% set short_a = a.split('(')[0].strip() %}
+          <option value="{{ short_a }}" {{ 'selected' if area_filter == short_a else '' }}>{{ short_a }}</option>
+        {% endfor %}
+      </select>
+      {% if area_filter %}
+        <a class="btn secondary" href="{{ url_for('donations') }}">Reset</a>
+      {% endif %}
+    </form>
+  </div>
+  <span class="result-count" id="ngoCountLabel">{{ ngos|length }} partner(s)</span>
 </div>
 
 {% if ngos %}
-  <div class="ngo-grid">
+  <div class="ngo-grid" id="ngoCardsGrid">
     {% for ngo in ngos %}
-      <div class="ngo-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <div class="ngo-card" data-ngo-search="{{ (ngo.name ~ ' ' ~ ngo.area ~ ' ' ~ (ngo.accepted_types or ''))|lower }}">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
           <strong>{{ ngo.name }}</strong>
           <span class="status info">{{ ngo.distance_km }} km</span>
         </div>
-        <small>{{ ngo.area or 'Bangalore' }} · {{ ngo.email }}</small>
-        <div style="margin-top:6px;">
-          <button type="button" class="btn tiny secondary" data-ngo-name="{{ ngo.name }}" onclick="document.getElementById('don-recipient').value=this.dataset.ngoName; openModal('donationModal');">Donate to partner</button>
+        <small>📍 {{ ngo.area or 'Bangalore' }} · ⏰ {{ ngo.pickup_hours or '8:00 AM - 9:30 PM' }}</small>
+        {% if ngo.accepted_types %}
+          <small style="color:var(--green-dark);font-weight:600;">Accepts: {{ ngo.accepted_types }}</small>
+        {% endif %}
+        <small>{{ ngo.phone or '' }}{% if ngo.phone and ngo.email %} · {% endif %}{{ ngo.email }}</small>
+        {% if ngo.notes %}
+          <small class="muted">{{ ngo.notes }}</small>
+        {% endif %}
+        <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn tiny primary" data-ngo-name="{{ ngo.name }}" onclick="document.getElementById('don-recipient').value=this.dataset.ngoName; openModal('donationModal');">Donate here</button>
+          <a class="btn tiny secondary" href="mailto:{{ ngo.email }}?subject=Food%20Surplus%20Donation%20in%20{{ (ngo.area or 'Bangalore')|urlencode }}">Email</a>
         </div>
       </div>
     {% endfor %}
@@ -80,7 +108,7 @@
     <form method="post" class="form-grid">
       <label>Food item<input name="item_name" required placeholder="e.g. Extra bananas"></label>
       <label>Quantity<input name="quantity" type="number" min="0.01" step="0.01" value="1" required></label>
-      <label>Unit<select name="unit">{% for u in ['pcs','kg','g','litre','pack','bunch','box'] %}<option>{{ u }}</option>{% endfor %}</select></label>
+      <label>Unit<select name="unit">{% for u in ['pcs','kg','g','litre','pack','bunch','box','portions'] %}<option>{{ u }}</option>{% endfor %}</select></label>
       <label>Recipient / organization<input name="recipient" id="don-recipient" placeholder="Optional or select partner card"></label>
       <label class="full">Date listed<input name="donation_date" type="date" value="{{ today }}" required></label>
       <div class="modal-actions">
@@ -93,16 +121,26 @@
 
 <!-- Add Partner NGO Modal -->
 <div class="modal-backdrop" id="ngoModal">
-  <div class="modal modal-sm">
+  <div class="modal">
     <div class="modal-head">
-      <div><h2>Add NGO or community fridge</h2><p>Save a local donation partner to your database.</p></div>
+      <div><h2>Add NGO or community fridge</h2><p>Save a local Bangalore donation partner to your database.</p></div>
       <button type="button" class="close-btn" onclick="closeModal('ngoModal')">×</button>
     </div>
     <form method="post" action="{{ url_for('api_ngos') }}" class="form-grid">
       <label class="full">Partner name<input name="name" required placeholder="e.g. HSR Community Fridge"></label>
       <label>Email<input type="email" name="email" required placeholder="contact@partner.org"></label>
-      <label>Area<input name="area" placeholder="e.g. HSR Layout"></label>
-      <label class="full">Phone (optional)<input name="phone" placeholder="+91 ..."></label>
+      <label>Bangalore area
+        <select name="area">
+          {% for a in bangalore_areas %}
+            {% set short_a = a.split('(')[0].strip() %}
+            <option value="{{ short_a }}">{{ short_a }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Phone (optional)<input name="phone" placeholder="+91 80 ..."></label>
+      <label>Pickup hours<input name="pickup_hours" value="8:00 AM - 9:30 PM" placeholder="8:00 AM - 9:30 PM"></label>
+      <label class="full">Accepted food types<input name="accepted_types" value="Cooked meals, Fresh produce, Dairy, Bakery" placeholder="Cooked meals, produce, groceries"></label>
+      <label class="full">Notes (optional)<input name="notes" placeholder="Any drop-off or pickup guidance"></label>
       <div class="modal-actions">
         <button type="button" class="btn secondary" onclick="closeModal('ngoModal')">Cancel</button>
         <button class="btn primary">Save partner</button>
@@ -110,4 +148,19 @@
     </form>
   </div>
 </div>
+
+<script>
+  function filterNgoCards() {
+    const q = (document.getElementById('ngoSearchInput')?.value || '').trim().toLowerCase();
+    const cards = document.querySelectorAll('#ngoCardsGrid .ngo-card');
+    let shown = 0;
+    cards.forEach((c) => {
+      const ok = !q || (c.dataset.ngoSearch || '').includes(q);
+      c.style.display = ok ? '' : 'none';
+      if (ok) shown++;
+    });
+    const lbl = document.getElementById('ngoCountLabel');
+    if (lbl) lbl.textContent = `${shown} partner(s)`;
+  }
+</script>
 {% endblock %}

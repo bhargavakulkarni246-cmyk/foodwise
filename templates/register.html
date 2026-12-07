@@ -16,12 +16,12 @@
         <span class="brand-mark">F</span>
         <div>
           <strong>FoodWise</strong>
-          <small>Smart Kitchen OS · Multi-User</small>
+          <small>Smart Kitchen, Restaurant &amp; Mart OS</small>
         </div>
       </div>
 
-      <h1>Create your kitchen account</h1>
-      <p class="auth-sub">Launch your own isolated pantry tracker with Sage 5-day expiry alerts.</p>
+      <h1>Create your account</h1>
+      <p class="auth-sub">Choose Household, Restaurant, or Shopping Mart to unlock private inventory, use-before alerts, and Bangalore NGO matching.</p>
 
       {% with messages = get_flashed_messages(with_categories=true) %}
         {% for cat, msg in messages %}
@@ -30,15 +30,28 @@
       {% endwith %}
 
       <form method="post" class="auth-form">
-        <label>Display name
-          <input name="display_name" required placeholder="e.g. Bhargav's Kitchen">
-        </label>
+        <div class="form-grid" style="gap:10px;">
+          <label>Account type
+            <select name="account_type">
+              <option value="Household">Household Kitchen</option>
+              <option value="Restaurant">Restaurant / Cafe</option>
+              <option value="Shopping Mart">Shopping Mart / Supermarket</option>
+            </select>
+          </label>
+          <label>Display / store name
+            <input name="display_name" required placeholder="e.g. FreshBasket Mart">
+          </label>
+        </div>
         <div class="form-grid" style="gap:10px;">
           <label>Username
-            <input name="username" required placeholder="bhargav">
+            <input name="username" required placeholder="freshbasket">
           </label>
-          <label>Area / neighborhood
-            <input name="area" value="Bangalore" placeholder="Koramangala">
+          <label>Bangalore area
+            <select name="area">
+              {% for a in bangalore_areas %}
+                <option value="{{ a }}">{{ a }}</option>
+              {% endfor %}
+            </select>
           </label>
         </div>
         <label>Email
@@ -49,10 +62,14 @@
         </label>
         <label class="auth-check">
           <input type="checkbox" name="include_demo" value="1" checked>
-          <span>Include starter groceries so I can test Sage 5-day alerts right away</span>
+          <span>Include starter food items so I can test Sage 5-day alerts &amp; recipes right away</span>
         </label>
         <button type="submit" class="btn primary" style="width:100%;">Create account &amp; launch</button>
       </form>
+
+      <div style="margin-top:10px;">
+        <a href="{{ url_for('dashboard') }}" class="btn secondary" style="width:100%;">← Continue without signing in</a>
+      </div>
 
       <div class="auth-footer">
         <span>Already have an account?</span>

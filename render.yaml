@@ -11,7 +11,7 @@ services:
       - key: SECRET_KEY
         generateValue: true
       - key: REQUIRE_LOGIN
-        value: "1"
+        value: "0"
       - key: WEB_CONCURRENCY
         value: "1"
       - key: FORCE_HTTPS

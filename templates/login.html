@@ -16,12 +16,12 @@
         <span class="brand-mark">F</span>
         <div>
           <strong>FoodWise</strong>
-          <small>Smart Kitchen OS · Multi-User</small>
+          <small>Smart Kitchen, Restaurant &amp; Mart OS</small>
         </div>
       </div>
 
-      <h1>Sign in to your kitchen</h1>
-      <p class="auth-sub">Each account has its own private inventory, 5-day Sage reminders, waste analytics, and goals.</p>
+      <h1>Sign in (Optional)</h1>
+      <p class="auth-sub">Sign in to sync your own household, restaurant, or shopping mart workspace — or continue straight as a guest.</p>
 
       {% with messages = get_flashed_messages(with_categories=true) %}
         {% for cat, msg in messages %}
@@ -38,6 +38,10 @@
         </label>
         <button type="submit" class="btn primary" style="width:100%;">Sign in</button>
       </form>
+
+      <div style="margin-top:10px;">
+        <a href="{{ url_for('dashboard') }}" class="btn secondary" style="width:100%;">← Continue without signing in</a>
+      </div>
 
       <div class="auth-demo-box">
         <strong>Starter demo account</strong>
