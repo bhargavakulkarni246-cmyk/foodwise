@@ -67,13 +67,13 @@ function toggleTheme() {
   }
   try { localStorage.setItem('fw_theme', next); } catch {}
   const btn = document.getElementById('themeToggleBtn');
-  if (btn) btn.textContent = next === 'dark' ? '☀️' : '🌙';
+  if (btn) btn.textContent = next === 'dark' ? '☀️ Light' : '🌙 Dark';
 }
 
 function initThemeIcon() {
   const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
   const btn = document.getElementById('themeToggleBtn');
-  if (btn) btn.textContent = isDark ? '☀️' : '🌙';
+  if (btn) btn.textContent = isDark ? '☀️ Light' : '🌙 Dark';
 }
 
 function openCmdPalette() {

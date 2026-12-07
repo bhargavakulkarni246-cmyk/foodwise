@@ -62,9 +62,10 @@ body {
   background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(16px);
   border-right: 1px solid var(--line);
-  padding: 28px 18px 18px;
+  padding: 20px 16px 14px;
   display: flex;
   flex-direction: column;
+  overflow-y: auto;
   z-index: 10;
 }
 
@@ -72,7 +73,7 @@ body {
   display: flex;
   align-items: center;
   gap: 11px;
-  padding: 0 10px 34px;
+  padding: 0 10px 18px;
   text-decoration: none;
   color: var(--ink);
   font: 800 21px 'Manrope', sans-serif;
@@ -101,19 +102,19 @@ body {
 }
 
 .side-label {
-  padding: 0 12px 12px;
+  padding: 0 12px 8px;
 }
 
 .nav {
   display: grid;
-  gap: 5px;
+  gap: 3px;
 }
 
 .nav a {
   display: flex;
   align-items: center;
-  gap: 13px;
-  padding: 11px 13px;
+  gap: 12px;
+  padding: 9px 12px;
   border-radius: 10px;
   text-decoration: none;
   color: #51665e;
@@ -140,14 +141,21 @@ body {
 
 .sidebar-bottom {
   margin-top: auto;
+  padding-top: 10px;
 }
 
 .side-tip {
   background: linear-gradient(145deg, #eefaf5, #f0f9ff);
   border: 1px solid #d5ece3;
   border-radius: var(--radius-md);
-  padding: 15px;
-  margin: 0 3px 18px;
+  padding: 11px 12px;
+  margin: 0 3px 12px;
+}
+
+@media (max-height: 780px) {
+  .side-tip {
+    display: none;
+  }
 }
 
 .tip-icon {

@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=20261207b">
   <script>
     (function(){
       try {
@@ -74,9 +74,9 @@
       <div class="breadcrumb">Workspace <span>/</span> {% block crumb %}Overview{% endblock %}</div>
       <div class="top-actions">
         <button type="button" class="cmd-trigger" onclick="openCmdPalette()" title="Quick command palette (Ctrl+K)">
-          <span>⌘K</span> Quick jump
+          <span>Ctrl+K</span> Quick jump
         </button>
-        <button type="button" class="theme-toggle" id="themeToggleBtn" onclick="toggleTheme()" title="Toggle dark/light mode">🌙</button>
+        <button type="button" class="theme-toggle" id="themeToggleBtn" onclick="toggleTheme()" title="Toggle dark/light mode">🌙 Dark</button>
         {% if active_settings %}
           <span class="area-pill" title="Your Bangalore location for NGO distance matching">📍 {{ active_settings.area.split('(')[0].strip() }}</span>
         {% endif %}
@@ -112,7 +112,7 @@
   </div>
 </div>
 
-<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+<script src="{{ url_for('static', filename='js/app.js') }}?v=20261207b"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

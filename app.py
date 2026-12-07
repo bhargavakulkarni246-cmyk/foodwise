@@ -59,7 +59,7 @@ CATEGORY_ICONS = {
 app = Flask(__name__)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 app.secret_key = os.environ.get("SECRET_KEY", "foodwise-development-key-change-before-production")
-app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 3600
+app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 60
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 if os.environ.get("RENDER") or os.environ.get("FORCE_HTTPS") == "1":
