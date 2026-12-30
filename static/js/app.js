@@ -971,6 +971,12 @@ function _fwSetVoiceStatus(text, waveActive = false, listening = false) {
 function openWebVoiceModal() {
   const modal = document.getElementById('webVoiceModal');
   if (!modal) return;
+  if (modal.classList.contains('show')) {
+    closeWebVoiceModal();
+    return;
+  }
+  closeWebCameraModal();
+  if (typeof toggleSageDrawer === 'function') toggleSageDrawer(false);
   modal.classList.add('show');
   _fwSetVoiceError('');
 }
@@ -1298,12 +1304,25 @@ function _fwDefaultExpiry(days = 4) {
 function openWebCameraModal() {
   const modal = document.getElementById('webCameraModal');
   if (!modal) return;
+  if (modal.classList.contains('show')) {
+    closeWebCameraModal();
+    return;
+  }
+  closeWebVoiceModal();
+  if (typeof toggleSageDrawer === 'function') toggleSageDrawer(false);
   modal.classList.add('show');
   const exp = document.getElementById('webScanExpiry');
   if (exp && !exp.value) exp.value = _fwDefaultExpiry(4);
   document.getElementById('webCamError').style.display = 'none';
   document.getElementById('webCamNotice').style.display = 'none';
 }
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    closeWebVoiceModal();
+    closeWebCameraModal();
+  }
+});
 
 function closeWebCameraModal() {
   stopWebLiveCamera();

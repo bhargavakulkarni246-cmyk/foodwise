@@ -2915,6 +2915,50 @@ tbody tr:hover {
   background: linear-gradient(135deg, #059669, #10b981);
 }
 
+/* Pop-up drawer styling (non-blocking floating card right above the buttons) */
+#webVoiceModal.modal-backdrop,
+#webCameraModal.modal-backdrop {
+  background: transparent;
+  backdrop-filter: none;
+  pointer-events: none;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 0 86px 22px 16px;
+  z-index: 90;
+}
+#webVoiceModal.modal-backdrop.show,
+#webCameraModal.modal-backdrop.show {
+  display: flex;
+}
+#webVoiceModal .fw-ai-modal,
+#webCameraModal .fw-ai-modal {
+  pointer-events: auto;
+  margin: 0;
+  width: min(390px, calc(100vw - 28px));
+  max-height: min(620px, calc(100vh - 48px));
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  box-shadow: 0 22px 54px rgba(8, 24, 19, 0.28);
+  animation: fwPopupIn 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: bottom right;
+}
+@keyframes fwPopupIn {
+  from { opacity: 0; transform: translateY(16px) scale(0.94); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@media (max-width: 720px) {
+  #webVoiceModal.modal-backdrop,
+  #webCameraModal.modal-backdrop {
+    padding: 0 12px 140px 12px;
+    justify-content: center;
+  }
+  #webVoiceModal .fw-ai-modal,
+  #webCameraModal .fw-ai-modal {
+    width: 100%;
+    max-height: calc(100vh - 160px);
+  }
+}
+
 .fw-ai-modal {
   max-width: 490px;
   width: calc(100vw - 24px);
@@ -2923,6 +2967,7 @@ tbody tr:hover {
   flex-direction: column;
   overflow: hidden;
   padding: 0;
+  background: var(--white);
 }
 .fw-ai-head {
   padding: 16px 18px;
@@ -3289,6 +3334,7 @@ tbody tr:hover {
   cursor: pointer;
 }
 
+[data-theme="dark"] .fw-ai-modal,
 [data-theme="dark"] .fw-tool-btn,
 [data-theme="dark"] .fw-voice-form,
 [data-theme="dark"] .fw-sec-btn,
