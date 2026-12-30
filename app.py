@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import sqlite3
@@ -5,6 +6,29 @@ import uuid
 from contextlib import closing
 from datetime import date, datetime, timedelta
 from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+
+
+def _load_dotenv_file(env_path):
+    """Lightweight stdlib .env loader (no extra dependency, never overrides real env vars)."""
+    try:
+        if not env_path.exists():
+            return
+        for raw in env_path.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip().strip('"').strip("'")
+            if key and val:
+                os.environ.setdefault(key, val)
+    except Exception:
+        pass
+
+
+_load_dotenv_file(BASE_DIR / ".env")
 from flask import (
     Flask,
     render_template,
@@ -17,8 +41,15 @@ from flask import (
     has_app_context,
     session,
 )
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.middleware.proxy_fix import ProxyFix
+from vision_service import get_vision_capabilities, analyze_food_image
+from voice_service import (
+    get_voice_capabilities,
+    transcribe_audio_bytes,
+    resolve_voice_intent,
+)
 from services import (
     SAGE_NAME,
     SAGE_TITLE,
@@ -38,7 +69,6 @@ from services import (
     generate_smart_insights,
 )
 
-BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.environ.get("FOODWISE_DB_PATH") or (BASE_DIR / "foodwise.db"))
 
 USER_LAT = float(os.environ.get("USER_LAT", "12.9716"))
@@ -428,6 +458,29 @@ def init_extra():
                 content TEXT NOT NULL,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP
             );
+            CREATE TABLE IF NOT EXISTS push_tokens (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL DEFAULT 1,
+                expo_push_token TEXT NOT NULL UNIQUE,
+                platform TEXT NOT NULL DEFAULT 'unknown',
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS notification_preferences (
+                user_id INTEGER PRIMARY KEY,
+                expiry_reminders INTEGER NOT NULL DEFAULT 1,
+                surplus_alerts INTEGER NOT NULL DEFAULT 1,
+                ngo_updates INTEGER NOT NULL DEFAULT 1,
+                daily_digest INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                code_hash TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                used INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            );
             """)
             for tbl in ("notifications", "consumed_logs", "activity_logs", "undo_tokens", "agent_reminders", "agent_messages", "surplus_listings"):
                 _ensure_column(db, tbl, "user_id", "INTEGER NOT NULL DEFAULT 1")
@@ -494,14 +547,42 @@ def init_extra():
                     )
 
 
+def _auth_serializer():
+    return URLSafeTimedSerializer(app.secret_key, salt="foodwise-mobile-auth")
+
+
+def create_auth_token(user_id):
+    return _auth_serializer().dumps({"uid": int(user_id)})
+
+
+def verify_auth_token(token, max_age=60 * 60 * 24 * 30):
+    if not token:
+        return None
+    try:
+        data = _auth_serializer().loads(token, max_age=max_age)
+        return int(data.get("uid"))
+    except (BadSignature, SignatureExpired, TypeError, ValueError):
+        return None
+
+
+def _bearer_user_id():
+    auth_header = request.headers.get("Authorization", "")
+    if auth_header.startswith("Bearer "):
+        token = auth_header[7:].strip()
+        return verify_auth_token(token)
+    return None
+
+
 def current_user(db=None):
     db = db or get_db()
-    uid = session.get("user_id")
+    bearer_uid = _bearer_user_id() if has_app_context() else None
+    uid = bearer_uid or (session.get("user_id") if has_app_context() else None)
     if uid:
         row = db.execute("SELECT id, username, email, display_name, account_type FROM users WHERE id = ?", (uid,)).fetchone()
         if row:
             return dict(row)
-        session.pop("user_id", None)
+        if not bearer_uid and has_app_context():
+            session.pop("user_id", None)
     if REQUIRE_LOGIN:
         return None
     row = db.execute("SELECT id, username, email, display_name, account_type FROM users WHERE id = 1").fetchone()
@@ -517,9 +598,20 @@ def current_user_id(db=None):
 
 @app.before_request
 def enforce_auth_if_required():
+    if request.method == "OPTIONS" and request.path.startswith("/api/"):
+        return ("", 204)
     if not REQUIRE_LOGIN:
         return None
-    allowed_endpoints = {"login", "register", "health", "static"}
+    allowed_endpoints = {
+        "login",
+        "register",
+        "health",
+        "static",
+        "api_auth_login",
+        "api_auth_register",
+        "api_auth_forgot_password",
+        "api_auth_reset_password",
+    }
     if request.endpoint in allowed_endpoints:
         return None
     if current_user() is None:
@@ -527,6 +619,15 @@ def enforce_auth_if_required():
             return jsonify(ok=False, error="Authentication required."), 401
         return redirect(url_for("login", next=request.path))
     return None
+
+
+@app.after_request
+def add_api_cors_headers(response):
+    if request.path.startswith("/api/"):
+        response.headers.setdefault("Access-Control-Allow-Origin", "*")
+        response.headers.setdefault("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        response.headers.setdefault("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+    return response
 
 
 def days_left(expiry, today_val=None):
@@ -820,7 +921,7 @@ def build_dashboard_payload(db, user_id=None):
 
     return {
         "user": user,
-        "is_authenticated": bool(session.get("user_id")),
+        "is_authenticated": bool(_bearer_user_id() or session.get("user_id")),
         "items": items,
         "soon": soon,
         "expired": expired,
@@ -966,7 +1067,7 @@ def api_auth_me():
     return jsonify(
         ok=True,
         user=current_user(db),
-        is_authenticated=bool(session.get("user_id")),
+        is_authenticated=bool(_bearer_user_id() or session.get("user_id")),
         users_count=cnt,
     )
 
@@ -2061,6 +2162,639 @@ def api_agent_clear():
     db.execute("DELETE FROM agent_messages WHERE user_id = ?", (uid,))
     db.commit()
     return jsonify(ok=True, message="Cleared Sage conversation history.")
+
+
+# ---------------------------------------------------------------------------
+# Mobile-Ready JSON API Extensions (Auth, CRUD, Donations, Analytics, Push)
+# ---------------------------------------------------------------------------
+
+
+@app.route("/api/auth/login", methods=["POST"])
+def api_auth_login():
+    data = _json_body()
+    identifier = str(data.get("identifier", "")).strip().lower()
+    password = str(data.get("password", ""))
+    if not identifier or not password:
+        return jsonify(ok=False, error="Username/email and password are required."), 400
+    db = get_db()
+    user = db.execute(
+        "SELECT * FROM users WHERE LOWER(username) = ? OR LOWER(email) = ?",
+        (identifier, identifier),
+    ).fetchone()
+    if not user or not check_password_hash(user["password_hash"], password):
+        return jsonify(ok=False, error="Invalid username/email or password."), 401
+    token = create_auth_token(user["id"])
+    user_obj = {
+        "id": user["id"],
+        "username": user["username"],
+        "email": user["email"],
+        "display_name": user["display_name"],
+        "account_type": user["account_type"],
+    }
+    return jsonify(ok=True, token=token, user=user_obj, message=f"Welcome back, {user['display_name']}!")
+
+
+@app.route("/api/auth/register", methods=["POST"])
+def api_auth_register():
+    data = _json_body()
+    username = str(data.get("username", "")).strip().lower()
+    email = str(data.get("email", "")).strip().lower()
+    display_name = str(data.get("display_name", "")).strip() or username
+    area = str(data.get("area", "")).strip() or "Bangalore (Central / MG Road)"
+    account_type = str(data.get("account_type", "Household")).strip() or "Household"
+    if account_type not in ("Household", "Restaurant", "Shopping Mart"):
+        account_type = "Household"
+    password = str(data.get("password", ""))
+    include_demo = str(data.get("include_demo", "1")).lower() in ("1", "true", "yes", "on")
+
+    if not username or not email or "@" not in email or len(password) < 4:
+        return jsonify(ok=False, error="Enter a username, valid email, and password (at least 4 characters)."), 400
+
+    db = get_db()
+    existing = db.execute(
+        "SELECT id FROM users WHERE LOWER(username) = ? OR LOWER(email) = ?",
+        (username, email),
+    ).fetchone()
+    if existing:
+        return jsonify(ok=False, error="An account with that username or email already exists."), 409
+
+    cur = db.execute(
+        "INSERT INTO users (username, email, password_hash, display_name, account_type) VALUES (?,?,?,?,?)",
+        (username, email, generate_password_hash(password), display_name, account_type),
+    )
+    new_uid = cur.lastrowid
+    lat, lng = resolve_area_coords(area, USER_LAT, USER_LNG)
+    ws_label = display_name if account_type != "Household" else f"{display_name}'s Kitchen"
+    db.execute(
+        """INSERT INTO user_settings (user_id, weekly_save_goal, expiry_alert_days, household_name, area, account_type, lat, lng)
+        VALUES (?, 10, 3, ?, ?, ?, ?, ?)""",
+        (new_uid, ws_label, area, account_type, lat, lng),
+    )
+    if include_demo:
+        _seed_starter_data(db, new_uid)
+    db.commit()
+
+    token = create_auth_token(new_uid)
+    user_obj = {
+        "id": new_uid,
+        "username": username,
+        "email": email,
+        "display_name": display_name,
+        "account_type": account_type,
+    }
+    return jsonify(ok=True, token=token, user=user_obj, message=f"Account created! Welcome to FoodWise, {display_name}."), 201
+
+
+@app.route("/api/auth/logout", methods=["POST"])
+def api_auth_logout():
+    data = _json_body()
+    expo_token = str(data.get("expo_push_token", "")).strip()
+    if expo_token:
+        db = get_db()
+        db.execute("DELETE FROM push_tokens WHERE expo_push_token = ?", (expo_token,))
+        db.commit()
+    session.pop("user_id", None)
+    return jsonify(ok=True, message="Signed out.")
+
+
+@app.route("/api/auth/forgot-password", methods=["POST"])
+def api_auth_forgot_password():
+    data = _json_body()
+    email = str(data.get("email", "")).strip().lower()
+    if not email or "@" not in email:
+        return jsonify(ok=False, error="Please enter a valid email address."), 400
+    if not os.environ.get("SMTP_USER") or not os.environ.get("SMTP_PASS"):
+        return jsonify(
+            ok=False,
+            error="Password reset email is not configured on this server (SMTP_USER/SMTP_PASS missing). Contact support or sign in with your existing password.",
+        ), 503
+
+    db = get_db()
+    user = db.execute("SELECT id, email, display_name FROM users WHERE LOWER(email) = ?", (email,)).fetchone()
+    if user:
+        code = f"{uuid.uuid4().int % 1000000:06d}"
+        expires_at = (datetime.utcnow() + timedelta(minutes=15)).isoformat()
+        db.execute("DELETE FROM password_reset_tokens WHERE user_id = ?", (user["id"],))
+        db.execute(
+            "INSERT INTO password_reset_tokens (user_id, code_hash, expires_at) VALUES (?, ?, ?)",
+            (user["id"], generate_password_hash(code), expires_at),
+        )
+        db.commit()
+        try:
+            send_email(
+                user["email"],
+                "FoodWise Password Reset Code",
+                f"Hi {user['display_name']},\n\nYour FoodWise password reset code is: {code}\nIt expires in 15 minutes.\n",
+            )
+        except Exception:
+            return jsonify(ok=False, error="Failed to send reset email. Check server SMTP settings."), 502
+
+    return jsonify(ok=True, message="If an account matches that email, a 6-digit reset code has been sent.")
+
+
+@app.route("/api/auth/reset-password", methods=["POST"])
+def api_auth_reset_password():
+    data = _json_body()
+    email = str(data.get("email", "")).strip().lower()
+    code = str(data.get("code", "")).strip()
+    new_password = str(data.get("new_password", ""))
+    if not email or not code or len(new_password) < 4:
+        return jsonify(ok=False, error="Email, 6-digit code, and new password (4+ chars) are required."), 400
+    db = get_db()
+    user = db.execute("SELECT id FROM users WHERE LOWER(email) = ?", (email,)).fetchone()
+    if not user:
+        return jsonify(ok=False, error="Invalid or expired reset code."), 400
+    row = db.execute(
+        "SELECT * FROM password_reset_tokens WHERE user_id = ? AND used = 0 ORDER BY id DESC LIMIT 1",
+        (user["id"],),
+    ).fetchone()
+    if not row or datetime.fromisoformat(row["expires_at"]) < datetime.utcnow():
+        return jsonify(ok=False, error="Invalid or expired reset code."), 400
+    if not check_password_hash(row["code_hash"], code):
+        return jsonify(ok=False, error="Invalid or expired reset code."), 400
+
+    db.execute("UPDATE users SET password_hash = ? WHERE id = ?", (generate_password_hash(new_password), user["id"]))
+    db.execute("UPDATE password_reset_tokens SET used = 1 WHERE id = ?", (row["id"],))
+    db.commit()
+    return jsonify(ok=True, message="Password updated. You can now sign in.")
+
+
+@app.route("/api/auth/profile", methods=["PATCH", "POST"])
+def api_auth_profile():
+    db = get_db()
+    uid = current_user_id(db)
+    if not uid:
+        return jsonify(ok=False, error="Authentication required."), 401
+    user = db.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
+    if not user:
+        return jsonify(ok=False, error="User not found."), 404
+
+    data = _json_body()
+    display_name = str(data.get("display_name", user["display_name"])).strip() or user["display_name"]
+    account_type = str(data.get("account_type", user["account_type"])).strip() or user["account_type"]
+    if account_type not in ("Household", "Restaurant", "Shopping Mart"):
+        account_type = user["account_type"]
+
+    new_password = str(data.get("new_password", ""))
+    current_password = str(data.get("current_password", ""))
+    if new_password:
+        if len(new_password) < 4:
+            return jsonify(ok=False, error="New password must be at least 4 characters."), 400
+        if not check_password_hash(user["password_hash"], current_password):
+            return jsonify(ok=False, error="Current password is incorrect."), 400
+        db.execute(
+            "UPDATE users SET display_name = ?, account_type = ?, password_hash = ? WHERE id = ?",
+            (display_name, account_type, generate_password_hash(new_password), uid),
+        )
+    else:
+        db.execute(
+            "UPDATE users SET display_name = ?, account_type = ? WHERE id = ?",
+            (display_name, account_type, uid),
+        )
+    db.commit()
+    return jsonify(ok=True, user=current_user(db), message="Profile updated.")
+
+
+@app.route("/api/items/<int:item_id>", methods=["PUT", "PATCH", "DELETE"])
+def api_item_detail(item_id):
+    db = get_db()
+    uid = current_user_id(db)
+    row = db.execute("SELECT * FROM items WHERE id = ? AND user_id = ?", (item_id, uid)).fetchone()
+    if not row:
+        return jsonify(ok=False, error="Item not found."), 404
+
+    if request.method == "DELETE":
+        db.execute("DELETE FROM items WHERE id = ? AND user_id = ?", (item_id, uid))
+        log_activity(db, "deleted", row["name"], row["category"], row["quantity"], row["unit"], "Removed from inventory", uid)
+        payload = build_dashboard_payload(db, uid)
+        db.commit()
+        return jsonify(ok=True, message=f"Removed {row['name']}.", dashboard=payload)
+
+    data = _json_body()
+    try:
+        name = str(data.get("name", row["name"])).strip()
+        if not name:
+            raise ValueError("Item name is required.")
+        category = str(data.get("category", row["category"])).strip() or row["category"]
+        quantity = float(data.get("quantity", row["quantity"]))
+        if quantity <= 0:
+            raise ValueError("Quantity must be greater than zero.")
+        unit = str(data.get("unit", row["unit"])).strip() or row["unit"]
+        expiry_date = str(data.get("expiry_date", row["expiry_date"])).strip()
+        date.fromisoformat(expiry_date)
+        use_before_time = str(data.get("use_before_time", row["use_before_time"]) or "20:00").strip()
+        notes = str(data.get("notes", row["notes"]) or "").strip()
+    except (ValueError, TypeError) as exc:
+        return jsonify(ok=False, error=str(exc) or "Invalid item fields."), 400
+
+    db.execute(
+        """UPDATE items SET name = ?, category = ?, quantity = ?, unit = ?, expiry_date = ?, use_before_time = ?, notes = ?
+        WHERE id = ? AND user_id = ?""",
+        (name, category, quantity, unit, expiry_date, use_before_time, notes, item_id, uid),
+    )
+    log_activity(db, "updated", name, category, quantity, unit, f"Updated · {expiry_date}", uid)
+    payload = build_dashboard_payload(db, uid)
+    db.commit()
+    updated = next((i for i in payload["items"] if i["id"] == item_id), None)
+    return jsonify(ok=True, item=updated, dashboard=payload, message=f"Updated {name}.")
+
+
+@app.route("/api/donations", methods=["GET", "POST"])
+def api_donations():
+    db = get_db()
+    uid = current_user_id(db)
+    if request.method == "GET":
+        rows = [
+            dict(r)
+            for r in db.execute(
+                "SELECT * FROM donations WHERE user_id = ? ORDER BY donation_date DESC, id DESC",
+                (uid,),
+            ).fetchall()
+        ]
+        return jsonify(ok=True, donations=rows, ngos=get_ngos_with_distance(db, uid))
+
+    data = _json_body()
+    try:
+        name = str(data.get("item_name", "")).strip()
+        qty = float(data.get("quantity", 1))
+        if not name or qty <= 0:
+            raise ValueError("Item name and positive quantity are required.")
+        unit = str(data.get("unit", "pcs")).strip() or "pcs"
+        recipient = str(data.get("recipient", "")).strip()
+        donation_date = str(data.get("donation_date") or date.today().isoformat()).strip()
+        date.fromisoformat(donation_date)
+    except (ValueError, TypeError) as exc:
+        return jsonify(ok=False, error=str(exc) or "Invalid donation record."), 400
+
+    cur = db.execute(
+        """INSERT INTO donations (user_id, item_name, quantity, unit, recipient, status, donation_date)
+        VALUES (?,?,?,?,?,?,?)""",
+        (uid, name, qty, unit, recipient, "Available", donation_date),
+    )
+    log_activity(db, "donated", name, "Other", qty, unit, f"Listed for {recipient or 'community pickup'}", uid)
+    db.commit()
+    row = dict(db.execute("SELECT * FROM donations WHERE id = ?", (cur.lastrowid,)).fetchone())
+    return jsonify(ok=True, donation=row, message="Surplus food added to donation list."), 201
+
+
+@app.route("/api/donations/<int:donation_id>/status", methods=["POST", "PATCH"])
+def api_donation_status(donation_id):
+    data = _json_body()
+    status = str(data.get("status", "Donated")).strip()
+    if status not in ("Available", "Claimed", "Donated"):
+        return jsonify(ok=False, error="Invalid donation status."), 400
+    db = get_db()
+    uid = current_user_id(db)
+    row = db.execute("SELECT * FROM donations WHERE id = ? AND user_id = ?", (donation_id, uid)).fetchone()
+    if not row:
+        return jsonify(ok=False, error="Donation not found."), 404
+    db.execute("UPDATE donations SET status = ? WHERE id = ? AND user_id = ?", (status, donation_id, uid))
+    db.commit()
+    return jsonify(ok=True, status=status, message=f"Donation marked as {status}.")
+
+
+@app.route("/api/analytics", methods=["GET"])
+def api_analytics():
+    db = get_db()
+    uid = current_user_id(db)
+    waste = [
+        dict(r)
+        for r in db.execute(
+            "SELECT category, SUM(quantity) AS total FROM waste_logs WHERE user_id = ? GROUP BY category ORDER BY total DESC",
+            (uid,),
+        ).fetchall()
+    ]
+    reasons = [
+        dict(r)
+        for r in db.execute(
+            "SELECT reason, SUM(quantity) AS total, COUNT(*) AS cnt FROM waste_logs WHERE user_id = ? GROUP BY reason ORDER BY total DESC",
+            (uid,),
+        ).fetchall()
+    ]
+    logs = [
+        dict(r)
+        for r in db.execute(
+            "SELECT * FROM waste_logs WHERE user_id = ? ORDER BY logged_date DESC, id DESC LIMIT 50",
+            (uid,),
+        ).fetchall()
+    ]
+    waste_total = float(sum(float(r["total"] or 0) for r in waste))
+    consumed_total = float(db.execute("SELECT COALESCE(SUM(quantity),0) FROM consumed_logs WHERE user_id = ?", (uid,)).fetchone()[0])
+    donated_total = float(db.execute("SELECT COALESCE(SUM(quantity),0) FROM donations WHERE user_id = ?", (uid,)).fetchone()[0])
+    trend_7d = build_7day_trend(db, user_id=uid)
+    rescued_total = round(consumed_total + donated_total, 1)
+    combined = rescued_total + waste_total
+    rescue_pct = round((rescued_total / combined) * 100) if combined > 0 else 100
+    return jsonify(
+        ok=True,
+        waste_by_category=waste,
+        reasons=reasons,
+        logs=logs,
+        waste_total=round(waste_total, 1),
+        consumed_total=round(consumed_total, 1),
+        donated_total=round(donated_total, 1),
+        rescued_total=rescued_total,
+        rescue_pct=rescue_pct,
+        trend_7d=trend_7d,
+    )
+
+
+@app.route("/api/at-risk/<int:item_id>/notify", methods=["POST"])
+def api_at_risk_notify(item_id):
+    db = get_db()
+    uid = current_user_id(db)
+    settings = get_settings(db, uid)
+    row = db.execute("SELECT * FROM items WHERE id = ? AND user_id = ?", (item_id, uid)).fetchone()
+    if not row:
+        return jsonify(ok=False, error="Item not found."), 404
+    item = dict(row)
+    data = _json_body()
+    ngo_id = data.get("ngo_id")
+    if ngo_id:
+        ngo = db.execute("SELECT * FROM ngos WHERE id = ?", (ngo_id,)).fetchone()
+    else:
+        ngos = get_ngos_with_distance(db, uid)
+        ngo = ngos[0] if ngos else None
+    if not ngo:
+        return jsonify(ok=False, error="No partner NGO found."), 404
+
+    d_left = days_left(item["expiry_date"])
+    area = (settings.get("area") or "Bangalore").split("(")[0].strip()
+    message = draft_donation_message(item, ngo["name"], d_left, area=area)
+    subject = f"FoodWise Surplus Alert: {item['quantity']} {item['unit']} of {item['name']}"
+    try:
+        send_email(ngo["email"], subject, message)
+        status = "Sent"
+    except Exception:
+        status = "Drafted (SMTP not configured)"
+
+    now_iso = datetime.now().strftime("%Y-%m-%d %H:%M")
+    db.execute(
+        """INSERT INTO notifications (user_id, item_name, ngo_name, ngo_email, sent_at, status, message)
+        VALUES (?,?,?,?,?,?,?)""",
+        (uid, item["name"], ngo["name"], ngo["email"], now_iso, status, message),
+    )
+    log_activity(db, "notified", item["name"], item["category"], item["quantity"], item["unit"], f"NGO: {ngo['name']}", uid)
+    db.commit()
+    return jsonify(ok=True, status=status, ngo_name=ngo["name"], ngo_email=ngo["email"], drafted_message=message)
+
+
+def _get_notification_prefs(db, uid):
+    row = db.execute("SELECT * FROM notification_preferences WHERE user_id = ?", (uid,)).fetchone()
+    if row:
+        return {
+            "expiry_reminders": bool(row["expiry_reminders"]),
+            "surplus_alerts": bool(row["surplus_alerts"]),
+            "ngo_updates": bool(row["ngo_updates"]),
+            "daily_digest": bool(row["daily_digest"]),
+        }
+    return {"expiry_reminders": True, "surplus_alerts": True, "ngo_updates": True, "daily_digest": False}
+
+
+@app.route("/api/notifications", methods=["GET"])
+def api_notifications():
+    db = get_db()
+    uid = current_user_id(db)
+    sage = sync_sage_reminders(db, user_id=uid)
+    ngo_history = [
+        dict(r)
+        for r in db.execute(
+            "SELECT * FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 20",
+            (uid,),
+        ).fetchall()
+    ]
+    prefs = _get_notification_prefs(db, uid)
+    db.commit()
+    return jsonify(
+        ok=True,
+        reminders=sage.get("reminders", []),
+        unread_count=sage.get("unread_count", 0),
+        ngo_notifications=ngo_history,
+        preferences=prefs,
+    )
+
+
+@app.route("/api/notifications/token", methods=["POST"])
+def api_register_push_token():
+    data = _json_body()
+    token = str(data.get("expo_push_token", "")).strip()
+    platform = str(data.get("platform", "unknown")).strip() or "unknown"
+    if not token:
+        return jsonify(ok=False, error="expo_push_token is required."), 400
+    db = get_db()
+    uid = current_user_id(db)
+    db.execute(
+        """INSERT INTO push_tokens (user_id, expo_push_token, platform, updated_at)
+        VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(expo_push_token) DO UPDATE SET
+            user_id = excluded.user_id,
+            platform = excluded.platform,
+            updated_at = CURRENT_TIMESTAMP""",
+        (uid, token, platform),
+    )
+    db.commit()
+    return jsonify(ok=True, message="Push token registered.")
+
+
+@app.route("/api/notifications/preferences", methods=["GET", "POST"])
+def api_notification_preferences():
+    db = get_db()
+    uid = current_user_id(db)
+    if request.method == "GET":
+        return jsonify(ok=True, preferences=_get_notification_prefs(db, uid))
+    data = _json_body()
+    cur_prefs = _get_notification_prefs(db, uid)
+    expiry_reminders = 1 if data.get("expiry_reminders", cur_prefs["expiry_reminders"]) else 0
+    surplus_alerts = 1 if data.get("surplus_alerts", cur_prefs["surplus_alerts"]) else 0
+    ngo_updates = 1 if data.get("ngo_updates", cur_prefs["ngo_updates"]) else 0
+    daily_digest = 1 if data.get("daily_digest", cur_prefs["daily_digest"]) else 0
+    db.execute(
+        """INSERT INTO notification_preferences (user_id, expiry_reminders, surplus_alerts, ngo_updates, daily_digest, updated_at)
+        VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(user_id) DO UPDATE SET
+            expiry_reminders = excluded.expiry_reminders,
+            surplus_alerts = excluded.surplus_alerts,
+            ngo_updates = excluded.ngo_updates,
+            daily_digest = excluded.daily_digest,
+            updated_at = CURRENT_TIMESTAMP""",
+        (uid, expiry_reminders, surplus_alerts, ngo_updates, daily_digest),
+    )
+    db.commit()
+    return jsonify(ok=True, preferences=_get_notification_prefs(db, uid), message="Notification preferences saved.")
+
+
+# ---------------------------------------------------------------------------
+# Multilingual Voice Assistant API (English, Hindi, Kannada + Auto-Detect)
+# ---------------------------------------------------------------------------
+
+
+@app.route("/api/voice/capabilities", methods=["GET"])
+def api_voice_capabilities():
+    return jsonify(ok=True, capabilities=get_voice_capabilities())
+
+
+@app.route("/api/voice/transcribe", methods=["POST"])
+def api_voice_transcribe():
+    audio_bytes = None
+    filename = "speech.m4a"
+    mime_type = "audio/m4a"
+
+    audio_file = request.files.get("audio") or request.files.get("file")
+    if audio_file:
+        audio_bytes = audio_file.read(10 * 1024 * 1024 + 1)
+        filename = audio_file.filename or "speech.m4a"
+        mime_type = audio_file.mimetype or "audio/m4a"
+    else:
+        body = request.get_json(silent=True) or {}
+        b64 = str(body.get("audio_base64") or "").strip()
+        if b64:
+            if "," in b64 and b64.startswith("data:"):
+                b64 = b64.split(",", 1)[1]
+            try:
+                audio_bytes = base64.b64decode(b64)
+            except Exception:
+                return jsonify(ok=False, error="Invalid base64 audio payload."), 400
+            filename = str(body.get("filename") or "speech.m4a")
+            mime_type = str(body.get("mime_type") or "audio/m4a")
+
+    if not audio_bytes:
+        return jsonify(ok=False, error="No audio clip uploaded."), 400
+    if len(audio_bytes) > 10 * 1024 * 1024:
+        return jsonify(ok=False, error="Audio clip too large (max 10 MB)."), 413
+    try:
+        result = transcribe_audio_bytes(audio_bytes, filename=filename, mime_type=mime_type)
+        if not result.get("text"):
+            return jsonify(ok=False, error="Could not hear any speech. Please try again."), 422
+        return jsonify(ok=True, **result)
+    except RuntimeError as exc:
+        if str(exc) == "NO_STT_PROVIDER":
+            return jsonify(
+                ok=False,
+                configured=False,
+                error=(
+                    "Voice transcription key not configured on Flask yet. "
+                    "Add GEMINI_API_KEY (recommended — free tier, supports EN/HI/KN audio + camera!) "
+                    "or GROQ_API_KEY / OPENAI_API_KEY to FoodWise/.env and restart Flask."
+                ),
+            ), 503
+        return jsonify(ok=False, error=str(exc)), 500
+    except Exception as exc:
+        return jsonify(ok=False, error=f"Transcription failed: {exc}"), 502
+
+
+@app.route("/api/voice/intent", methods=["POST"])
+def api_voice_intent():
+    data = _json_body()
+    text = str(data.get("text", "")).strip()
+    if not text:
+        return jsonify(ok=False, error="No command text provided."), 400
+
+    history = data.get("history") if isinstance(data.get("history"), list) else []
+    current_screen = str(data.get("current_screen", "")).strip() or None
+    preferred_lang = str(data.get("language", "")).strip().lower() or None
+
+    db = get_db()
+    uid = current_user_id(db)
+    payload = build_dashboard_payload(db, uid)
+    items = payload.get("items", [])
+    ngos = payload.get("ngos", [])
+    recipes = payload.get("top_recipes", [])
+    stats = {
+        "total": payload.get("total", 0),
+        "soon_count": payload.get("soon_count", 0),
+        "expired_count": payload.get("expired_count", 0),
+        "rescue_rate": payload.get("rescue_rate", 100),
+        "est_rupees_saved": payload.get("est_rupees_saved", 0),
+        "est_co2_saved": payload.get("est_co2_saved", 0),
+    }
+
+    intent = resolve_voice_intent(
+        text=text,
+        items=items,
+        ngos=ngos,
+        recipes=recipes,
+        stats=stats,
+        history=history,
+        current_screen=current_screen,
+        preferred_lang=preferred_lang,
+    )
+
+    if intent["action"] == "ASK_SAGE":
+        waste_rows = db.execute(
+            "SELECT category, SUM(quantity) AS total FROM waste_logs WHERE user_id = ? GROUP BY category ORDER BY total DESC",
+            (uid,),
+        ).fetchall()
+        surplus_listings = get_surplus_listings(db, uid, status_filter="Available")
+        sage_reply = ask_sage_agent(
+            intent["params"].get("question") or text,
+            items,
+            waste_rows,
+            payload.get("settings"),
+            ngos=ngos,
+            surplus_listings=surplus_listings,
+        )
+        intent["sage_answer"] = sage_reply
+        if intent.get("source") == "multilingual-rules":
+            intent["reply"] = sage_reply[:380]
+
+    return jsonify(ok=True, text=text, intent=intent)
+
+
+# ---------------------------------------------------------------------------
+# Camera Food Scan API (Auto-Identify Items to Add to Inventory)
+# ---------------------------------------------------------------------------
+
+
+@app.route("/api/inventory/scan-capabilities", methods=["GET"])
+def api_scan_capabilities():
+    return jsonify(ok=True, capabilities=get_vision_capabilities())
+
+
+@app.route("/api/inventory/scan-image", methods=["POST"])
+def api_scan_image():
+    image_bytes = None
+    mime_type = "image/jpeg"
+
+    image_file = request.files.get("image") or request.files.get("file")
+    if image_file:
+        image_bytes = image_file.read(10 * 1024 * 1024 + 1)
+        mime_type = image_file.mimetype or "image/jpeg"
+    else:
+        body = request.get_json(silent=True) or {}
+        b64 = str(body.get("image_base64") or "").strip()
+        if b64:
+            if "," in b64 and b64.startswith("data:"):
+                b64 = b64.split(",", 1)[1]
+            try:
+                image_bytes = base64.b64decode(b64)
+            except Exception:
+                return jsonify(ok=False, error="Invalid base64 image payload."), 400
+            mime_type = str(body.get("mime_type") or "image/jpeg")
+
+    if not image_bytes:
+        return jsonify(ok=False, error="No image uploaded."), 400
+    if len(image_bytes) > 10 * 1024 * 1024:
+        return jsonify(ok=False, error="Image too large (max 10 MB)."), 413
+    if mime_type not in ("image/jpeg", "image/jpg", "image/png", "image/webp"):
+        mime_type = "image/jpeg"
+    try:
+        result = analyze_food_image(image_bytes, mime_type=mime_type)
+        return jsonify(ok=True, vision_configured=True, **result)
+    except RuntimeError as exc:
+        if str(exc) == "NO_VISION_PROVIDER":
+            return jsonify(
+                ok=True,
+                vision_configured=False,
+                items=[],
+                message=(
+                    "Auto-recognition key not configured in FoodWise/.env yet "
+                    "(add GEMINI_API_KEY, OPENAI_API_KEY, or ANTHROPIC_API_KEY and restart Flask). "
+                    "You can still confirm the item details below to add it right into Inventory."
+                ),
+            )
+        return jsonify(ok=False, error=str(exc)), 500
+    except Exception as exc:
+        return jsonify(ok=False, error=f"Image scan failed: {exc}"), 502
 
 
 init_db()

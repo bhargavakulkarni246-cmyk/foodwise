@@ -1,0 +1,71 @@
+{
+  "expo": {
+    "name": "FoodWise",
+    "slug": "foodwise",
+    "version": "1.0.0",
+    "scheme": "foodwise",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0b1c17"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.foodwise.app",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSMicrophoneUsageDescription": "FoodWise uses the microphone for the multilingual voice assistant (English, Hindi, and Kannada).",
+        "NSCameraUsageDescription": "FoodWise uses the camera to snap food and grocery photos and add them directly to your inventory."
+      }
+    },
+    "android": {
+      "package": "com.foodwise.app",
+      "permissions": [
+        "RECORD_AUDIO",
+        "CAMERA"
+      ],
+      "adaptiveIcon": {
+        "backgroundColor": "#059669",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "bundler": "metro",
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/icon.png",
+          "color": "#059669"
+        }
+      ],
+      "expo-splash-screen",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Allow FoodWise to access your microphone for multilingual voice commands in English, Hindi, and Kannada."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow FoodWise to access your photos to add groceries to inventory.",
+          "cameraPermission": "Allow FoodWise to use the camera to snap food items and add them to inventory."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

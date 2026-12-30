@@ -1,0 +1,14 @@
+modules = ["python-3.12"]
+run = ["sh", "-c", "gunicorn app:app --preload --workers 1 --threads 4 --bind 0.0.0.0:${PORT:-5000}"]
+
+[nix]
+channel = "stable-24_05"
+
+[deployment]
+build = ["pip", "install", "-r", "requirements.txt"]
+run = ["sh", "-c", "gunicorn app:app --preload --workers 1 --threads 4 --bind 0.0.0.0:${PORT:-5000}"]
+deploymentTarget = "cloudrun"
+
+[[ports]]
+localPort = 5000
+externalPort = 80
