@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=20261207b">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=20261230a">
   <script>
     (function(){
       try {
@@ -73,6 +73,8 @@
       <button class="mobile-menu" onclick="document.getElementById('sidebar').classList.toggle('open')">☰</button>
       <div class="breadcrumb">Workspace <span>/</span> {% block crumb %}Overview{% endblock %}</div>
       <div class="top-actions">
+        <button type="button" class="fw-tool-btn cam" onclick="openWebCameraModal()" title="Scan food photo into inventory">📷 <span>Scan</span></button>
+        <button type="button" class="fw-tool-btn mic" onclick="openWebVoiceModal()" title="Multilingual AI voice assistant (EN / HI / KN)">🎤 <span>Voice</span></button>
         <button type="button" class="cmd-trigger" onclick="openCmdPalette()" title="Quick command palette (Ctrl+K)">
           <span>Ctrl+K</span> Quick jump
         </button>
@@ -112,7 +114,145 @@
   </div>
 </div>
 
-<script src="{{ url_for('static', filename='js/app.js') }}?v=20261207b"></script>
+<!-- Floating Camera & Voice Quick Actions -->
+<div class="fw-float-stack" aria-label="Quick capture and voice controls">
+  <button type="button" class="fw-fab cam" onclick="openWebCameraModal()" title="Scan food photo to add to inventory" aria-label="Scan food photo">
+    <span>📷</span>
+  </button>
+  <button type="button" class="fw-fab mic" onclick="openWebVoiceModal()" title="Multilingual AI Voice Assistant (English, Hindi, Kannada)" aria-label="Open voice assistant">
+    <span>🎤</span>
+  </button>
+</div>
+
+<!-- Multilingual Web Voice Assistant Modal -->
+<div class="modal-backdrop" id="webVoiceModal">
+  <div class="modal fw-ai-modal">
+    <div class="modal-head fw-ai-head">
+      <div>
+        <div class="fw-ai-title-row">
+          <h2>FoodWise Voice</h2>
+          <span class="fw-lang-pill" id="webVoiceLangBadge">English · Auto</span>
+        </div>
+        <p>Speak naturally in English, हिन्दी, or ಕನ್ನಡ — auto-detects &amp; controls FoodWise live.</p>
+      </div>
+      <div class="fw-ai-head-actions">
+        <button type="button" class="fw-icon-btn" id="webVoiceTtsBtn" onclick="toggleWebVoiceTts()" title="Toggle voice reply (TTS)">🔊</button>
+        <button type="button" class="fw-icon-btn" onclick="clearWebVoiceChat()" title="Clear chat">🗑</button>
+        <button type="button" class="close-btn" onclick="closeWebVoiceModal()">×</button>
+      </div>
+    </div>
+
+    <div class="fw-voice-chat" id="webVoiceChat">
+      <div class="fw-voice-samples">
+        <small>Try saying or clicking:</small>
+        <div class="fw-chip-row">
+          <button type="button" class="fw-sample-chip" onclick="sendWebVoiceText('Open my dashboard')">Open my dashboard</button>
+          <button type="button" class="fw-sample-chip" onclick="sendWebVoiceText('मेरा डैशबोर्ड खोलो')">मेरा डैशबोर्ड खोलो</button>
+          <button type="button" class="fw-sample-chip" onclick="sendWebVoiceText('ನನ್ನ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್ ತೆರೆಯಿರಿ')">ನನ್ನ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್ ತೆರೆಯಿರಿ</button>
+          <button type="button" class="fw-sample-chip" onclick="sendWebVoiceText('What is expiring soon?')">What is expiring soon?</button>
+          <button type="button" class="fw-sample-chip" onclick="sendWebVoiceText('2 लीटर दूध जोड़ो')">2 लीटर दूध जोड़ो</button>
+          <button type="button" class="fw-sample-chip" onclick="sendWebVoiceText('ಹತ್ತಿರದ ಎನ್‌ಜಿಒ ತೋರಿಸಿ')">ಹತ್ತಿರದ ಎನ್‌ಜಿಒ ತೋರಿಸಿ</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="fw-voice-error" id="webVoiceError" style="display:none;"></div>
+
+    <div class="fw-voice-dock">
+      <div class="fw-voice-status" id="webVoiceStatus">Tap mic to speak (auto-detects EN / HI / KN)</div>
+      <div class="fw-waveform" id="webVoiceWave" aria-hidden="true">
+        <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+      </div>
+      <div class="fw-mic-controls">
+        <button type="button" class="fw-sec-btn" id="webVoiceCancelBtn" onclick="cancelWebVoiceRecording()" style="visibility:hidden;">Cancel</button>
+        <button type="button" class="fw-mic-big" id="webVoiceMicBtn" onclick="toggleWebVoiceRecording()" aria-label="Start or stop recording">🎤</button>
+        <span class="fw-rec-label" id="webVoiceRecLabel"></span>
+      </div>
+      <form class="fw-voice-form" onsubmit="event.preventDefault(); submitWebVoiceInput();">
+        <input id="webVoiceTextInput" type="text" placeholder="Or type in English, हिन्दी, ಕನ್ನಡ..." autocomplete="off">
+        <button type="submit" class="fw-send-btn">↑</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- Web Camera / Photo Food Scanner Modal -->
+<div class="modal-backdrop" id="webCameraModal">
+  <div class="modal fw-ai-modal">
+    <div class="modal-head fw-ai-head">
+      <div>
+        <h2>Snap to Inventory</h2>
+        <p>Take a food photo or upload an image — Gemini AI detects items to add directly.</p>
+      </div>
+      <button type="button" class="close-btn" onclick="closeWebCameraModal()">×</button>
+    </div>
+
+    <div class="fw-cam-body">
+      <div class="fw-cam-actions">
+        <button type="button" class="fw-cam-btn primary" onclick="startWebLiveCamera()">📷 Use Camera</button>
+        <label class="fw-cam-btn secondary" for="webPhotoFileInput">🖼️ Upload Photo</label>
+        <input type="file" id="webPhotoFileInput" accept="image/*" capture="environment" style="display:none;" onchange="handleWebPhotoFile(this)">
+      </div>
+
+      <div class="fw-live-cam-wrap" id="webLiveCamWrap" style="display:none;">
+        <video id="webLiveVideo" autoplay playsinline muted></video>
+        <div class="fw-live-cam-btns">
+          <button type="button" class="fw-cam-btn primary" onclick="captureWebLivePhoto()">● Capture Photo</button>
+          <button type="button" class="fw-sec-btn" onclick="stopWebLiveCamera()">Stop</button>
+        </div>
+      </div>
+
+      <div class="fw-cam-preview-wrap" id="webCamPreviewWrap" style="display:none;">
+        <img id="webCamPreviewImg" alt="Food preview">
+        <div class="fw-cam-overlay" id="webCamOverlay" style="display:none;">
+          <div class="fw-spinner"></div>
+          <span>Identifying food items with AI…</span>
+        </div>
+      </div>
+
+      <div class="fw-cam-notice" id="webCamNotice" style="display:none;"></div>
+      <div class="fw-voice-error" id="webCamError" style="display:none;"></div>
+
+      <div id="webCamResults" style="display:none;">
+        <h3 class="fw-subhead">Detected Items</h3>
+        <div id="webCamItemsList" class="fw-det-list"></div>
+        <button type="button" class="fw-save-btn" id="webCamAddBtn" onclick="saveScannedWebItems()">Add Selected to Inventory</button>
+      </div>
+
+      <div id="webCamManualWrap" class="fw-manual-wrap">
+        <h3 class="fw-subhead">Quick Add / Confirm Item</h3>
+        <div class="fw-manual-grid">
+          <input id="webScanName" type="text" placeholder="Item name (e.g. Fresh Milk)">
+          <input id="webScanQty" type="number" step="0.25" min="0.25" value="1" placeholder="Qty">
+          <select id="webScanUnit">
+            <option value="pcs">pcs</option>
+            <option value="kg">kg</option>
+            <option value="g">g</option>
+            <option value="litre">litre</option>
+            <option value="ml">ml</option>
+            <option value="bunch">bunch</option>
+            <option value="pack">pack</option>
+            <option value="portions">portions</option>
+          </select>
+          <select id="webScanCategory">
+            <option value="Vegetables">Vegetables</option>
+            <option value="Fruits">Fruits</option>
+            <option value="Dairy">Dairy</option>
+            <option value="Bakery">Bakery</option>
+            <option value="Grains">Grains</option>
+            <option value="Cooked Meals">Cooked Meals</option>
+            <option value="Packaged / Mart">Packaged / Mart</option>
+            <option value="Other">Other</option>
+          </select>
+          <input id="webScanExpiry" type="date">
+        </div>
+        <button type="button" class="fw-save-btn" onclick="saveManualWebScanItem()">Add to Inventory</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="{{ url_for('static', filename='js/app.js') }}?v=20261230a"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

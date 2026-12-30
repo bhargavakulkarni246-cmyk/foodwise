@@ -927,3 +927,548 @@ document.addEventListener('DOMContentLoaded', () => {
     filterInventoryTable();
   }
 });
+
+// ---------------------------------------------------------------------------
+// Web Multilingual Voice Assistant (EN / HI / KN + Gemini Audio/Intent)
+// ---------------------------------------------------------------------------
+const fwVoiceState = {
+  recorder: null,
+  stream: null,
+  chunks: [],
+  listening: false,
+  ttsEnabled: true,
+  history: [],
+};
+
+function _fwSetVoiceError(msg) {
+  const el = document.getElementById('webVoiceError');
+  if (!el) return;
+  if (!msg) {
+    el.style.display = 'none';
+    el.textContent = '';
+  } else {
+    el.style.display = 'block';
+    el.textContent = msg;
+  }
+}
+
+function _fwSetVoiceStatus(text, waveActive = false, listening = false) {
+  const st = document.getElementById('webVoiceStatus');
+  const wave = document.getElementById('webVoiceWave');
+  const btn = document.getElementById('webVoiceMicBtn');
+  const cancel = document.getElementById('webVoiceCancelBtn');
+  const rec = document.getElementById('webVoiceRecLabel');
+  if (st) st.textContent = text;
+  if (wave) wave.classList.toggle('active', waveActive);
+  if (btn) {
+    btn.classList.toggle('listening', listening);
+    btn.textContent = listening ? '■' : '🎤';
+  }
+  if (cancel) cancel.style.visibility = listening ? 'visible' : 'hidden';
+  if (rec) rec.textContent = listening ? 'STOP' : '';
+}
+
+function openWebVoiceModal() {
+  const modal = document.getElementById('webVoiceModal');
+  if (!modal) return;
+  modal.classList.add('show');
+  _fwSetVoiceError('');
+}
+
+function closeWebVoiceModal() {
+  cancelWebVoiceRecording();
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  const modal = document.getElementById('webVoiceModal');
+  if (modal) modal.classList.remove('show');
+}
+
+function toggleWebVoiceTts() {
+  fwVoiceState.ttsEnabled = !fwVoiceState.ttsEnabled;
+  const btn = document.getElementById('webVoiceTtsBtn');
+  if (btn) btn.textContent = fwVoiceState.ttsEnabled ? '🔊' : '🔇';
+  if (!fwVoiceState.ttsEnabled && 'speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+  }
+}
+
+function clearWebVoiceChat() {
+  fwVoiceState.history = [];
+  const chat = document.getElementById('webVoiceChat');
+  if (chat) chat.innerHTML = '';
+}
+
+function _fwAppendVoiceBubble(role, text, meta = '', badge = '', pendingIntent = null) {
+  const chat = document.getElementById('webVoiceChat');
+  if (!chat) return null;
+  const samples = chat.querySelector('.fw-voice-samples');
+  if (samples) samples.remove();
+
+  const wrap = document.createElement('div');
+  wrap.className = `fw-v-bubble ${role}`;
+  if (meta) {
+    const m = document.createElement('div');
+    m.className = 'fw-v-meta';
+    m.textContent = meta;
+    wrap.appendChild(m);
+  }
+  const body = document.createElement('div');
+  body.textContent = text;
+  wrap.appendChild(body);
+  if (badge) {
+    const b = document.createElement('div');
+    b.className = 'fw-v-badge';
+    b.textContent = badge;
+    wrap.appendChild(b);
+  }
+  if (pendingIntent) {
+    const row = document.createElement('div');
+    row.className = 'fw-v-confirm';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.textContent = 'Cancel';
+    cancelBtn.onclick = () => row.remove();
+    const okBtn = document.createElement('button');
+    okBtn.type = 'button';
+    okBtn.className = 'danger';
+    okBtn.textContent = pendingIntent.confirm_label || 'Confirm';
+    okBtn.onclick = async () => {
+      row.remove();
+      await _fwExecuteWebIntent(pendingIntent);
+    };
+    row.appendChild(cancelBtn);
+    row.appendChild(okBtn);
+    wrap.appendChild(row);
+  }
+  chat.appendChild(wrap);
+  chat.scrollTop = chat.scrollHeight;
+  return wrap;
+}
+
+function _fwSpeakText(text, locale) {
+  if (!fwVoiceState.ttsEnabled || !('speechSynthesis' in window) || !text) return;
+  try {
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = locale || 'en-IN';
+    u.rate = 0.98;
+    _fwSetVoiceStatus('Speaking response…', true, false);
+    u.onend = () => _fwSetVoiceStatus('Tap mic to speak (auto-detects EN / HI / KN)', false, false);
+    u.onerror = () => _fwSetVoiceStatus('Tap mic to speak (auto-detects EN / HI / KN)', false, false);
+    window.speechSynthesis.speak(u);
+  } catch {
+    _fwSetVoiceStatus('Tap mic to speak (auto-detects EN / HI / KN)', false, false);
+  }
+}
+
+async function _fwExecuteWebIntent(intent) {
+  const p = intent.params || {};
+  const screenMap = {
+    dashboard: '/',
+    inventory: '/inventory',
+    surplus: '/surplus-hub',
+    ngos: '/donations',
+    donations: '/donations',
+    sage: '/assistant',
+    at_risk: '/at-risk',
+    analytics: '/analytics',
+    notifications: '/at-risk',
+    profile: '/',
+    settings: '/',
+  };
+  try {
+    if (intent.action === 'NAVIGATE') {
+      if (p.screen === 'camera') {
+        closeWebVoiceModal();
+        openWebCameraModal();
+        return;
+      }
+      const target = screenMap[p.screen] || '/';
+      setTimeout(() => { window.location.href = target; }, 750);
+    } else if (intent.action === 'ADD_ITEM') {
+      const res = await fetch('/api/items', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: p.name || 'Grocery Item',
+          category: p.category || 'Other',
+          quantity: Number(p.quantity) || 1,
+          unit: p.unit || 'pcs',
+          expiry_date: p.expiry_date || new Date(Date.now() + 4 * 86400000).toISOString().slice(0, 10),
+        }),
+      }).then((r) => r.json());
+      if (res.ok) {
+        showToast(res.message || 'Item added to inventory!');
+        setTimeout(() => { window.location.href = '/inventory'; }, 850);
+      }
+    } else if (intent.action === 'CONSUME_ITEM' && p.item_id) {
+      await fetch(`/api/items/${p.item_id}/consume`, { method: 'POST' });
+      showToast(`Marked ${p.name || 'item'} as used.`);
+      setTimeout(() => window.location.reload(), 700);
+    } else if (intent.action === 'DONATE_ITEM' && p.item_id) {
+      await fetch(`/api/items/${p.item_id}/donate`, { method: 'POST' });
+      showToast(`Moved ${p.name || 'item'} to donations.`);
+      setTimeout(() => window.location.reload(), 700);
+    } else if (intent.action === 'WASTE_ITEM' && p.item_id) {
+      await fetch(`/api/items/${p.item_id}/waste`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: p.reason || 'Spoiled' }),
+      });
+      showToast(`Logged ${p.name || 'item'} as waste.`);
+      setTimeout(() => window.location.reload(), 700);
+    } else if (intent.action === 'DELETE_ITEM' && p.item_id) {
+      await fetch(`/api/items/${p.item_id}`, { method: 'DELETE' });
+      showToast(`Deleted ${p.name || 'item'}.`);
+      setTimeout(() => window.location.reload(), 700);
+    } else if (intent.action === 'SEARCH_INVENTORY' || intent.action === 'FILTER_INVENTORY') {
+      const q = p.query || p.category || '';
+      setTimeout(() => {
+        window.location.href = '/inventory' + (q ? `?q=${encodeURIComponent(q)}` : '');
+      }, 750);
+    } else if (intent.action === 'GET_NGOS') {
+      setTimeout(() => { window.location.href = '/donations'; }, 850);
+    } else if (intent.action === 'GET_RECIPES') {
+      setTimeout(() => { window.location.href = '/at-risk?recipes=1'; }, 850);
+    } else if (intent.action === 'SET_THEME') {
+      if (p.mode === 'dark') {
+        document.documentElement.setAttribute('data-theme', 'dark');
+        localStorage.setItem('fw_theme', 'dark');
+      } else {
+        document.documentElement.removeAttribute('data-theme');
+        localStorage.setItem('fw_theme', 'light');
+      }
+      initThemeIcon();
+    } else if (intent.action === 'LOGOUT') {
+      window.location.href = '/logout';
+    }
+  } catch (err) {
+    _fwSetVoiceError(err.message || 'Could not execute action.');
+  }
+}
+
+async function sendWebVoiceText(rawText) {
+  const text = (rawText || '').trim();
+  if (!text) return;
+  _fwSetVoiceError('');
+  _fwSetVoiceStatus('Understanding your command…', false, false);
+  const userBubble = _fwAppendVoiceBubble('user', text);
+  try {
+    const res = await fetch('/api/voice/intent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text,
+        history: fwVoiceState.history.slice(-6),
+        current_screen: window.location.pathname,
+      }),
+    }).then((r) => r.json());
+    if (!res.ok || !res.intent) {
+      throw new Error(res.error || 'Could not understand command.');
+    }
+    const intent = res.intent;
+    const badgeEl = document.getElementById('webVoiceLangBadge');
+    if (badgeEl) badgeEl.textContent = `${intent.language_label || 'English'} · Auto`;
+    if (userBubble) {
+      const m = document.createElement('div');
+      m.className = 'fw-v-meta';
+      m.textContent = (intent.language_label || intent.language) + (intent.mixed ? ' · Mixed' : '');
+      userBubble.prepend(m);
+    }
+    fwVoiceState.history.push({ role: 'user', content: text });
+    fwVoiceState.history.push({ role: 'assistant', content: intent.reply });
+
+    _fwAppendVoiceBubble(
+      'assistant',
+      intent.reply,
+      intent.language_label || '',
+      intent.requires_confirmation ? 'Confirmation required' : intent.action,
+      intent.requires_confirmation ? intent : null
+    );
+    _fwSpeakText(intent.reply, intent.tts_locale);
+    if (!intent.requires_confirmation) {
+      await _fwExecuteWebIntent(intent);
+    }
+    if (!fwVoiceState.ttsEnabled) {
+      _fwSetVoiceStatus('Tap mic to speak (auto-detects EN / HI / KN)', false, false);
+    }
+  } catch (err) {
+    _fwSetVoiceError(err.message || 'Voice request failed.');
+    _fwSetVoiceStatus('Tap mic to speak (auto-detects EN / HI / KN)', false, false);
+  }
+}
+
+function submitWebVoiceInput() {
+  const inp = document.getElementById('webVoiceTextInput');
+  if (!inp || !inp.value.trim()) return;
+  const val = inp.value;
+  inp.value = '';
+  sendWebVoiceText(val);
+}
+
+async function toggleWebVoiceRecording() {
+  if (fwVoiceState.listening) {
+    if (fwVoiceState.recorder && fwVoiceState.recorder.state !== 'inactive') {
+      fwVoiceState.recorder.stop();
+    }
+    return;
+  }
+  _fwSetVoiceError('');
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    _fwSetVoiceError('Microphone recording is not supported in this browser. Type your command below instead.');
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    fwVoiceState.stream = stream;
+    fwVoiceState.chunks = [];
+    const mime = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/mp4';
+    const rec = new MediaRecorder(stream, { mimeType: mime });
+    fwVoiceState.recorder = rec;
+    rec.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) fwVoiceState.chunks.push(e.data);
+    };
+    rec.onstop = async () => {
+      fwVoiceState.listening = false;
+      if (fwVoiceState.stream) {
+        fwVoiceState.stream.getTracks().forEach((t) => t.stop());
+        fwVoiceState.stream = null;
+      }
+      if (!fwVoiceState.chunks.length) {
+        _fwSetVoiceStatus('Tap mic to speak (auto-detects EN / HI / KN)', false, false);
+        return;
+      }
+      const blob = new Blob(fwVoiceState.chunks, { type: mime });
+      _fwSetVoiceStatus('Transcribing speech (auto-detecting EN / HI / KN)…', false, false);
+      try {
+        const b64 = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(String(reader.result || '').split(',')[1] || '');
+          reader.onerror = reject;
+          reader.readAsDataURL(blob);
+        });
+        const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+        const tr = await fetch('/api/voice/transcribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ audio_base64: b64, filename: `speech.${ext}`, mime_type: mime }),
+        }).then((r) => r.json());
+        if (!tr.ok || !tr.text) {
+          throw new Error(tr.error || 'Could not transcribe speech.');
+        }
+        await sendWebVoiceText(tr.text);
+      } catch (err) {
+        _fwSetVoiceError(err.message || 'Voice transcription failed.');
+        _fwSetVoiceStatus('Tap mic to speak (auto-detects EN / HI / KN)', false, false);
+      }
+    };
+    rec.start();
+    fwVoiceState.listening = true;
+    _fwSetVoiceStatus('Listening… speak naturally (tap ■ to stop)', true, true);
+  } catch (err) {
+    _fwSetVoiceError('Microphone permission denied or unavailable. Please allow microphone access.');
+    _fwSetVoiceStatus('Tap mic to speak (auto-detects EN / HI / KN)', false, false);
+  }
+}
+
+function cancelWebVoiceRecording() {
+  fwVoiceState.chunks = [];
+  fwVoiceState.listening = false;
+  if (fwVoiceState.recorder && fwVoiceState.recorder.state !== 'inactive') {
+    fwVoiceState.recorder.onstop = () => {};
+    fwVoiceState.recorder.stop();
+  }
+  if (fwVoiceState.stream) {
+    fwVoiceState.stream.getTracks().forEach((t) => t.stop());
+    fwVoiceState.stream = null;
+  }
+  _fwSetVoiceStatus('Tap mic to speak (auto-detects EN / HI / KN)', false, false);
+}
+
+// ---------------------------------------------------------------------------
+// Web Camera / Photo Food Scanner (Gemini Vision → Inventory)
+// ---------------------------------------------------------------------------
+let fwCamStream = null;
+let fwDetectedItems = [];
+
+function _fwDefaultExpiry(days = 4) {
+  return new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+}
+
+function openWebCameraModal() {
+  const modal = document.getElementById('webCameraModal');
+  if (!modal) return;
+  modal.classList.add('show');
+  const exp = document.getElementById('webScanExpiry');
+  if (exp && !exp.value) exp.value = _fwDefaultExpiry(4);
+  document.getElementById('webCamError').style.display = 'none';
+  document.getElementById('webCamNotice').style.display = 'none';
+}
+
+function closeWebCameraModal() {
+  stopWebLiveCamera();
+  const modal = document.getElementById('webCameraModal');
+  if (modal) modal.classList.remove('show');
+}
+
+async function startWebLiveCamera() {
+  const errEl = document.getElementById('webCamError');
+  errEl.style.display = 'none';
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    document.getElementById('webPhotoFileInput').click();
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    fwCamStream = stream;
+    const video = document.getElementById('webLiveVideo');
+    video.srcObject = stream;
+    document.getElementById('webLiveCamWrap').style.display = 'block';
+  } catch {
+    errEl.style.display = 'block';
+    errEl.textContent = 'Camera unavailable or permission denied. Try Upload Photo instead.';
+  }
+}
+
+function stopWebLiveCamera() {
+  if (fwCamStream) {
+    fwCamStream.getTracks().forEach((t) => t.stop());
+    fwCamStream = null;
+  }
+  const wrap = document.getElementById('webLiveCamWrap');
+  if (wrap) wrap.style.display = 'none';
+}
+
+function captureWebLivePhoto() {
+  const video = document.getElementById('webLiveVideo');
+  if (!video || !video.videoWidth) return;
+  const canvas = document.createElement('canvas');
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  canvas.getContext('2d').drawImage(video, 0, 0);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+  stopWebLiveCamera();
+  _fwScanDataUrl(dataUrl, 'image/jpeg');
+}
+
+function handleWebPhotoFile(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onloadend = () => {
+    _fwScanDataUrl(String(reader.result || ''), file.type || 'image/jpeg');
+  };
+  reader.readAsDataURL(file);
+  input.value = '';
+}
+
+async function _fwScanDataUrl(dataUrl, mimeType) {
+  const prevWrap = document.getElementById('webCamPreviewWrap');
+  const prevImg = document.getElementById('webCamPreviewImg');
+  const overlay = document.getElementById('webCamOverlay');
+  const notice = document.getElementById('webCamNotice');
+  const errEl = document.getElementById('webCamError');
+  const results = document.getElementById('webCamResults');
+  const list = document.getElementById('webCamItemsList');
+
+  prevImg.src = dataUrl;
+  prevWrap.style.display = 'block';
+  overlay.style.display = 'flex';
+  notice.style.display = 'none';
+  errEl.style.display = 'none';
+  results.style.display = 'none';
+  fwDetectedItems = [];
+
+  try {
+    const b64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+    const res = await fetch('/api/inventory/scan-image', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image_base64: b64, mime_type: mimeType }),
+    }).then((r) => r.json());
+
+    if (res.ok && res.vision_configured && Array.isArray(res.items) && res.items.length) {
+      fwDetectedItems = res.items;
+      list.innerHTML = '';
+      res.items.forEach((it, idx) => {
+        const row = document.createElement('label');
+        row.className = 'fw-det-row';
+        row.innerHTML = `<input type="checkbox" checked data-idx="${idx}"><div><strong></strong><br><small></small></div>`;
+        row.querySelector('strong').textContent = it.name;
+        row.querySelector('small').textContent = `${it.quantity} ${it.unit} · ${it.category} · Exp ${it.expiry_date}`;
+        list.appendChild(row);
+      });
+      results.style.display = 'block';
+      notice.style.display = 'block';
+      notice.textContent = `Detected ${res.items.length} item(s) via ${res.provider || 'Vision AI'}. Confirm below to add to Inventory.`;
+    } else {
+      notice.style.display = 'block';
+      notice.textContent = res.message || 'No items clearly detected — confirm or type the item below to add it.';
+    }
+  } catch (err) {
+    errEl.style.display = 'block';
+    errEl.textContent = err.message || 'Could not analyze image.';
+  } finally {
+    overlay.style.display = 'none';
+  }
+}
+
+async function saveScannedWebItems() {
+  const checked = Array.from(document.querySelectorAll('#webCamItemsList input[type="checkbox"]:checked'))
+    .map((el) => fwDetectedItems[Number(el.dataset.idx)])
+    .filter(Boolean);
+  if (!checked.length) {
+    showToast('Select at least one detected item.', { isError: true });
+    return;
+  }
+  const btn = document.getElementById('webCamAddBtn');
+  if (btn) btn.disabled = true;
+  try {
+    for (const it of checked) {
+      await fetch('/api/items', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: it.name,
+          category: it.category,
+          quantity: it.quantity,
+          unit: it.unit,
+          expiry_date: it.expiry_date,
+          notes: it.notes || 'Added via web camera scan',
+        }),
+      });
+    }
+    showToast(`Added ${checked.length} item(s) to inventory!`);
+    closeWebCameraModal();
+    setTimeout(() => { window.location.href = '/inventory'; }, 550);
+  } catch (err) {
+    showToast(err.message || 'Failed to save items.', { isError: true });
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function saveManualWebScanItem() {
+  const name = document.getElementById('webScanName').value.trim();
+  const qty = Number(document.getElementById('webScanQty').value) || 1;
+  const unit = document.getElementById('webScanUnit').value || 'pcs';
+  const category = document.getElementById('webScanCategory').value || 'Vegetables';
+  const expiry = document.getElementById('webScanExpiry').value || _fwDefaultExpiry(4);
+  if (!name) {
+    showToast('Enter an item name first.', { isError: true });
+    return;
+  }
+  try {
+    const res = await fetch('/api/items', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, category, quantity: qty, unit, expiry_date: expiry, notes: 'Added via FoodWise Camera' }),
+    }).then((r) => r.json());
+    if (!res.ok) throw new Error(res.error || 'Could not add item.');
+    showToast(`Added ${name} to inventory!`);
+    closeWebCameraModal();
+    setTimeout(() => { window.location.href = '/inventory'; }, 550);
+  } catch (err) {
+    showToast(err.message || 'Failed to add item.', { isError: true });
+  }
+}

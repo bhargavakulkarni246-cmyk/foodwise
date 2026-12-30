@@ -2851,3 +2851,461 @@ tbody tr:hover {
     display: none;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Web Voice Assistant & Camera Food Scanner (EN / HI / KN + Gemini Vision)
+--------------------------------------------------------------------------- */
+.fw-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--line);
+  background: var(--white);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.fw-tool-btn:hover {
+  transform: translateY(-1px);
+}
+.fw-tool-btn.cam {
+  border-color: rgba(13, 148, 136, 0.35);
+  background: rgba(13, 148, 136, 0.08);
+  color: var(--teal);
+}
+.fw-tool-btn.mic {
+  border-color: rgba(5, 150, 105, 0.35);
+  background: var(--green-soft);
+  color: var(--green-dark);
+}
+
+.fw-float-stack {
+  position: fixed;
+  right: 22px;
+  bottom: 84px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.fw-fab {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  cursor: pointer;
+  box-shadow: 0 12px 26px rgba(8, 24, 19, 0.24);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.fw-fab:hover {
+  transform: translateY(-2px) scale(1.04);
+}
+.fw-fab.cam {
+  background: linear-gradient(135deg, #0d9488, #06b6d4);
+}
+.fw-fab.mic {
+  background: linear-gradient(135deg, #059669, #10b981);
+}
+
+.fw-ai-modal {
+  max-width: 490px;
+  width: calc(100vw - 24px);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+.fw-ai-head {
+  padding: 16px 18px;
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--line);
+}
+.fw-ai-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fw-ai-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fw-lang-pill {
+  background: var(--green-soft);
+  color: var(--green-dark);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+.fw-icon-btn {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 8px;
+  width: 32px;
+  height: 32px;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.fw-voice-chat {
+  flex: 1;
+  min-height: 150px;
+  max-height: 290px;
+  overflow-y: auto;
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.fw-voice-samples small {
+  color: var(--muted);
+  font-weight: 700;
+  display: block;
+  margin-bottom: 8px;
+}
+.fw-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.fw-sample-chip {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.fw-sample-chip:hover {
+  border-color: var(--green);
+  background: var(--green-tint);
+}
+.fw-v-bubble {
+  max-width: 86%;
+  padding: 10px 12px;
+  border-radius: 13px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  border: 1px solid var(--line);
+}
+.fw-v-bubble.user {
+  align-self: flex-end;
+  background: var(--green);
+  border-color: var(--green);
+  color: #fff;
+}
+.fw-v-bubble.assistant {
+  align-self: flex-start;
+  background: var(--bg);
+  color: var(--ink);
+}
+.fw-v-meta {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  opacity: 0.78;
+  margin-bottom: 3px;
+}
+.fw-v-badge {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--green-soft);
+  color: var(--green-dark);
+}
+.fw-v-confirm {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.fw-v-confirm button {
+  flex: 1;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  background: var(--white);
+}
+.fw-v-confirm button.danger {
+  background: var(--red);
+  border-color: var(--red);
+  color: #fff;
+}
+
+.fw-voice-error {
+  margin: 0 18px 8px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: var(--red-soft);
+  color: var(--red);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.fw-voice-dock {
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+  padding: 12px 18px 16px;
+}
+.fw-voice-status {
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.fw-waveform {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  margin: 6px 0;
+}
+.fw-waveform span {
+  width: 5px;
+  height: 10px;
+  border-radius: 4px;
+  background: var(--green);
+  opacity: 0.35;
+  transition: height 0.15s ease, opacity 0.15s ease;
+}
+.fw-waveform.active span {
+  opacity: 1;
+  animation: fwWave 0.75s ease-in-out infinite;
+}
+.fw-waveform.active span:nth-child(2) { animation-delay: 0.1s; }
+.fw-waveform.active span:nth-child(3) { animation-delay: 0.2s; }
+.fw-waveform.active span:nth-child(4) { animation-delay: 0.3s; }
+.fw-waveform.active span:nth-child(5) { animation-delay: 0.2s; }
+.fw-waveform.active span:nth-child(6) { animation-delay: 0.1s; }
+@keyframes fwWave {
+  0%, 100% { height: 10px; }
+  50% { height: 32px; }
+}
+
+.fw-mic-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 4px 0 12px;
+}
+.fw-mic-big {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  border: none;
+  background: var(--green);
+  color: #fff;
+  font-size: 24px;
+  cursor: pointer;
+  box-shadow: 0 10px 24px rgba(5, 150, 105, 0.32);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+.fw-mic-big.listening {
+  background: var(--red);
+  animation: fwPulse 1.1s infinite;
+}
+@keyframes fwPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.1); }
+}
+.fw-rec-label {
+  width: 72px;
+  text-align: right;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--red);
+}
+.fw-sec-btn {
+  border: 1px solid var(--line);
+  background: var(--white);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.fw-voice-form {
+  display: flex;
+  gap: 8px;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 4px 5px 4px 12px;
+}
+.fw-voice-form input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  outline: none;
+  font-size: 13.5px;
+  padding: 5px 0;
+}
+.fw-send-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: none;
+  background: var(--green);
+  color: #fff;
+  font-weight: 800;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.fw-cam-body {
+  padding: 16px 18px 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.fw-cam-actions {
+  display: flex;
+  gap: 10px;
+}
+.fw-cam-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 11px 14px;
+  border-radius: 11px;
+  border: none;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  color: #fff;
+}
+.fw-cam-btn.primary { background: var(--green); }
+.fw-cam-btn.secondary { background: var(--teal); }
+.fw-live-cam-wrap video,
+.fw-cam-preview-wrap img {
+  width: 100%;
+  max-height: 220px;
+  object-fit: cover;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  display: block;
+}
+.fw-live-cam-btns {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.fw-cam-preview-wrap {
+  position: relative;
+}
+.fw-cam-overlay {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  background: rgba(11, 28, 23, 0.65);
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.fw-spinner {
+  width: 28px;
+  height: 28px;
+  border: 3px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #34d399;
+  border-radius: 50%;
+  animation: fwSpin 0.8s linear infinite;
+}
+@keyframes fwSpin {
+  to { transform: rotate(360deg); }
+}
+.fw-cam-notice {
+  background: var(--green-soft);
+  color: var(--green-dark);
+  padding: 9px 12px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.fw-subhead {
+  font-size: 13.5px;
+  font-weight: 800;
+  margin: 0 0 8px;
+}
+.fw-det-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.fw-det-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.fw-manual-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.fw-manual-grid input:first-child {
+  grid-column: span 2;
+}
+.fw-save-btn {
+  width: 100%;
+  padding: 11px 16px;
+  border: none;
+  border-radius: 11px;
+  background: var(--green);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+[data-theme="dark"] .fw-tool-btn,
+[data-theme="dark"] .fw-voice-form,
+[data-theme="dark"] .fw-sec-btn,
+[data-theme="dark"] .fw-v-confirm button {
+  background: #0f241d;
+  border-color: #21453a;
+  color: #ecfdf5;
+}
+[data-theme="dark"] .fw-voice-dock,
+[data-theme="dark"] .fw-v-bubble.assistant,
+[data-theme="dark"] .fw-det-row,
+[data-theme="dark"] .fw-sample-chip {
+  background: #0c211b;
+  border-color: #21453a;
+  color: #ecfdf5;
+}
+@media (max-width: 720px) {
+  .fw-tool-btn span { display: none; }
+  .fw-float-stack { right: 14px; bottom: 78px; }
+}
